@@ -1,0 +1,65 @@
+# BusTicket Ethiopia — Implementation Progress Tracker
+
+**Design Baseline Tag:** `v1.0-design-baseline`
+**Target Schedule:** 4 Weeks (10 Vertical Slices)
+**Workflow:** Read scoped docs → Challenge inconsistencies → Approve plan → Implement → Pass automated tests → Update this file.
+
+---
+
+## Slice Roadmap & Verification Gates
+
+- [ ] **Slice 0 (`feat/scaffold`) — Monorepo, Docker PostgreSQL & Schema Smoke Test**
+  - Scope: `apps/backend` (NestJS + Swagger + global `HttpExceptionFilter`), `apps/web`, `apps/mobile` (`minSdk 26`), `docker-compose.yml` (PostgreSQL 15+).
+  - Gate: `docs/database/physical_postgresql_schema.sql` executes cleanly against fresh Docker Postgres; `/api/v1/docs` Swagger UI boots; lint/typecheck scripts green.
+
+- [ ] **Slice 1 (`feat/auth-rbac`) — Authentication, RBAC, Tenant Guard & Audit Logger**
+  - Scope: `/auth/*` (8 endpoints), Argon2id/bcrypt, JWT (15m) + rotated refresh tokens, rate limiting, `RolesGuard`, `TenantIsolationGuard`, append-only `AuditLogService`.
+  - Gate: Auth, refresh rotation, staff token revocation (`FR-018`), rate-limit audit, and cross-tenant `403` integration tests pass.
+
+- [ ] **Slice 2 (`feat/operator-fleet`) — Locations, Operators, Staff, Buses & Direct Routes**
+  - Scope: Bilingual `/locations` & `/admin/locations`, `/operators/register`, `/admin/operators/*`, `/operator/profile`, `/operator/staff*`, `/operator/buses*` + seat layout immutability, `/operator/routes*`.
+  - Gate: Operator approval gating (`BR-004`), direct route uniqueness (`BR-014`/`BR-015`), and tenant isolation tests pass.
+
+- [ ] **Slice 3 (`feat/trips-search`) — Trip Scheduling, Direct Search & Live Seat Maps**
+  - Scope: `/operator/trips*` (create with bus overlap lock, publish, reschedule/compatible bus swap, cancel cascade, manifest), `/trips/search` (1h cutoff), `/trips/{id}/seats` (with EN/AM TalkBack labels).
+  - Gate: Bus overlap `409` test, 1h cutoff exclusion test, and TalkBack label payload test pass.
+
+- [ ] **Slice 4 (`feat/holds-bookings`) — Atomic Seat Holds & Multi-Passenger Bookings**
+  - Scope: `/trips/{id}/holds`, `/holds/{id}`, expired-hold scheduler (`<= 60s`), `/bookings`, `/bookings/{id}`, `/passengers/me*`.
+  - Gate: **100-concurrent-request seat-hold test passes (`NFR-027`: 1 success, 99 `409 Conflict`, zero partial holds).**
+
+- [ ] **Slice 5 (`feat/payments-tickets`) — Chapa Sandbox Payments, Ed25519 QR Tickets & Notifications**
+  - Scope: `/payments/initiate`, `/payments/{txRef}/status`, `/webhooks/chapa`, `/bookings/{id}/tickets`, `/tickets/{id}`, async FCM + Email queue with 3x retries, `/notifications*`.
+  - Gate: **10x duplicate webhook idempotency test (`NFR-012`), late-payment `RECONCILIATION_REQUIRED` test (`FR-061`), and Ed25519 signature verification test pass.**
+
+- [ ] **Slice 6 (`feat/qr-offline-sync`) — Online Verification, Offline Packages & Sync Reconciliation**
+  - Scope: `/verification/*` (QR + manual ID fallback), `/offline/trips/{id}/package` (minimized PII + public key), `/offline/sync-logs`, `/operator/sync-conflicts*`.
+  - Gate: 10x offline batch replay idempotency test (`NFR-012`), `DUPLICATE_CONFLICT` & `CANCELLED_CONFLICT` non-overwrite tests (`NFR-031`), and audit closure test pass.
+
+- [ ] **Slice 7 (`feat/refunds-reports`) — Full-Booking Cancellations, Tiered Refunds, Reports & Audit API**
+  - Scope: `/bookings/{id}/cancel`, `/bookings/{id}/refunds`, `/admin/refunds/{id}/complete`, `/operator/reports/*` (CSV/PDF), `/admin/reports/platform`, `/admin/dashboard/overview`, `/admin/transactions`, `/admin/policies`, `/admin/users*`, `/admin/audit-logs`.
+  - Gate: 24h/48h tiered refund tests (`OD-005`), over-refund prevention (`BR-049`), transaction-backed revenue math (`BR-071`), and audit immutability (`FR-102`) pass.
+
+- [ ] **Slice 8 (`feat/web-dashboards`) — Operator & Administrator Web Dashboards (with PWA Scanner)**
+  - Scope: Admin governance portal + Operator fleet/trip/conflict/report portal + PWA Service Worker/IndexedDB WebRTC QR scanner with offline mode, logout guard (`FR-077`), and audio cues (`FR-105`).
+  - Gate: Offline reload + scan + reconnect sync E2E passes; Lighthouse/axe-core accessibility check passes (`NFR-035`).
+
+- [ ] **Slice 9 (`feat/flutter-mobile`) — Flutter Android Passenger App (EN/AM + TalkBack)**
+  - Scope: Auth, EN/AM language switch, trip search, 2D seat map + TalkBack linear seat list (`FR-103`), 10m hold timer with 2m/30s announcements (`FR-105`), multi-passenger form, Chapa checkout, offline cached QR tickets + Full-Screen QR mode (`FR-104`), cancellation.
+  - Gate: `flutter analyze` + `flutter test` pass; TalkBack walkthrough, 200% font scale check, and airplane-mode QR display verified on Android API 26+ emulator.
+
+---
+
+## Doc-Sync & Approved Deviation Log
+*(Record any bugs caught in `docs/` during the Challenge step and confirm the corresponding doc file was updated.)*
+
+| Date | Slice | Affected Doc(s) | Issue Identified & Resolution |
+|---|---|---|---|
+| 2026-12-08 | Slice 0 | `docs/database/physical_postgresql_schema.sql`, `docs/database/database_design_specification.md`, `docs/api/openapi_v1.yaml`, `docs/architecture/software_architecture_design_specification.md` | Reconciled schema/OpenAPI mismatches (`locations` `terminal_name_en`/`terminal_name_am`, `operators.headquarters_address`, `notification_records.read_at_utc`, `bus_seat_templates.position_type`, `buses.grid_rows`/`grid_columns` & capacity `10..80`, `seat_holds.status`, `bookings.cancellation_reason`, `idempotency_keys`, lowercase `'en'`/`'am'`, `user_status` `INACTIVE`, `offline_sync_status` `REJECTED`, `id_reference` `VARCHAR(64)`, `gateway_refund_ref` `VARCHAR(120)` + `admin_note`, `PlatformPolicies` `1..5` pax + refund tier fields, `trip_seat_inventory.seat_template_id` `ON DELETE SET NULL`, `WRONG_OPERATOR` nullable `ticket_id`, and `trg_enforce_refund_ceiling` update order). Updated `ADR-06` to `pg` + `Kysely` + ordered raw `.sql` migrations (`database/migrations/0001_initial_schema.sql`), synced SAD Section 3 routes & Section 9 monorepo layout (`apps/backend`, `apps/web`, `apps/mobile`, `npm`), and fixed table/enum counts (`26` tables, `20` enums). |
+
+---
+
+## Active Handoff Notes
+- **Current Slice:** Slice 0 (`feat/scaffold`)
+- **Next Action:** Run the Challenge-First prompt for Slice 0 to scaffold the monorepo and smoke-test `docs/database/physical_postgresql_schema.sql` against Docker PostgreSQL 15+.
+- **Known Blockers:** Confirm Chapa Sandbox API keys and SMTP/FCM sandbox credentials before Slice 5.

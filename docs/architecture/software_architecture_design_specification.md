@@ -275,23 +275,23 @@ AuthMod ..> AuditMod
 
 | Module | Primary Responsibility | Dependencies | Main Services & Controllers | Database Entities | Key Exposed REST APIs |
 |---|---|---|---|---|---|
-| **`AuthModule`** | Registration, credential login, JWT access ($\le 15\text{m}$) & refresh rotation, logout revocation, password reset/change, RBAC & Tenant Guards, rate limiting. | `UsersModule`, `OperatorsModule`, `AuditModule`, `NotificationsModule` | `AuthService`, `TokenService`, `JwtAuthGuard`, `RolesGuard`, `TenantGuard`; `AuthController` | `users`, `refresh_tokens`, `verification_tokens` | `POST /auth/register`, `POST /auth/verify-account`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/password/forgot`, `POST /auth/password/reset`, `PATCH /auth/password` |
-| **`UsersModule`** | Passenger profile CRUD, `EN`/`AM` language persistence, FCM device token updates, admin passenger suspension/reactivation. | `DatabaseModule`, `AuditModule` | `UsersService`, `PassengerProfileService`; `PassengerProfileController` | `users`, `passenger_profiles` | `GET /passengers/me`, `PATCH /passengers/me`, `PATCH /passengers/me/language`, `PUT /passengers/me/fcm-token` |
-| **`OperatorsModule`** | Prospective operator registration, company profile management, operator status queries (`APPROVED`, `SUSPENDED`). | `DatabaseModule`, `AuditModule`, `NotificationsModule` | `OperatorsService`; `OperatorsController` | `operators` | `POST /operators/register`, `GET /operators/me`, `PATCH /operators/me` |
-| **`StaffModule`** | Operator Staff CRUD, immediate token revocation upon deactivation, assigning/unassigning staff to scheduled trips. | `UsersModule`, `OperatorsModule`, `TripsModule`, `AuditModule` | `StaffService`, `StaffAssignmentService`; `StaffController` | `users`, `refresh_tokens`, `staff_trip_assignments` | `GET/POST /operator/staff`, `PATCH /operator/staff/:id/status`, `POST/DELETE /operator/trips/:tripId/staff/:staffId` |
-| **`LocationsModule`** | Admin CRUD & soft-deactivation of standardized bilingual (`name_en`, `name_am`) Ethiopian cities/terminals; public active list. | `DatabaseModule`, `AuditModule` | `LocationsService`; `LocationsController`, `AdminLocationsController` | `locations` | `GET /locations`, `POST/PATCH /admin/locations`, `PATCH /admin/locations/:id/deactivate` |
-| **`BusesModule`** | Operator bus registration (unique plate), status updates with active-trip guard, grid seat-layout configuration and booking-lock protection. | `OperatorsModule`, `DatabaseModule` | `BusesService`, `SeatLayoutService`; `BusesController` | `buses`, `bus_seat_templates` | `GET/POST /operator/buses`, `PATCH /operator/buses/:id`, `PUT /operator/buses/:id/seat-layout` |
-| **`RoutesModule`** | Direct point-to-point route creation (`origin != dest`), duplicate active route prevention, deactivation lock when active future trips exist. | `LocationsModule`, `OperatorsModule` | `RoutesService`; `RoutesController` | `direct_routes` | `GET/POST /operator/routes`, `PATCH /operator/routes/:id`, `PATCH /operator/routes/:id/deactivate` |
-| **`TripsModule`** | Trip creation (`DRAFT`/`PUBLISHED`), schedule/bus-overlap checks, publishing, rescheduling/compatible bus swap, cascading trip cancellation, live manifest, public direct trip search/filter/sort. | `RoutesModule`, `BusesModule`, `SeatInventoryModule`, `NotificationsModule`, `AuditModule` | `TripsService`, `TripSearchService`, `TripCancellationService`; `OperatorTripsController`, `PublicTripsController` | `trips`, `direct_routes`, `buses`, `operators` | `GET /trips/search`, `POST /operator/trips`, `PATCH /operator/trips/:id`, `POST /operator/trips/:id/publish`, `POST /operator/trips/:id/cancel`, `GET /operator/trips/:id/manifest` |
-| **`SeatInventoryModule`** | Trip seat initialization from bus template, live seat map retrieval, atomic `SELECT ... FOR UPDATE` 10-min seat holds ($1$–$5$ seats), manual hold release, scheduled expired-hold release (`@Cron`). | `TripsModule`, `AdminModule`, `DatabaseModule` | `SeatInventoryService`, `SeatHoldService`, `HoldExpirationScheduler`; `SeatsController` | `trip_seat_inventory`, `seat_holds` | `GET /trips/:tripId/seats`, `POST /trips/:tripId/holds`, `DELETE /holds/:holdId` |
-| **`BookingsModule`** | Multi-passenger traveler-seat binding, `PENDING_PAYMENT` parent booking creation, passenger booking history, full-booking passenger cancellation ($\ge 24\text{h}$). | `SeatInventoryModule`, `TripsModule`, `AdminModule`, `NotificationsModule` | `BookingsService`, `BookingCancellationService`; `BookingsController` | `bookings`, `booking_passengers` | `POST /bookings`, `GET /bookings/me`, `GET /bookings/:id`, `POST /bookings/:id/cancel` |
-| **`PaymentsModule`** | Chapa Sandbox checkout initialization, HMAC webhook signature validation, server-to-server verification, idempotency, atomic booking confirmation, late-payment `RECONCILIATION_REQUIRED` handling, tiered $100\%$/$80\%$ refund workflow. | `BookingsModule`, `TicketsModule`, `NotificationsModule`, `AuditModule` | `PaymentsService`, `ChapaGatewayClient`, `WebhookService`, `RefundsService`; `PaymentsController`, `WebhooksController` | `payment_transactions`, `refund_transactions` | `POST /payments/initiate`, `POST /webhooks/chapa`, `GET /payments/:txRef/status`, `POST /admin/refunds/:id/complete` |
-| **`TicketsModule`** | Atomic generation of $1$ `ACTIVE` e-ticket per `BookingPassenger`, compact QR payload construction, Ed25519 asymmetric signing, passenger ticket listing, automatic trip-completion expiration (`@Cron`). | `CoreInfra`, `DatabaseModule` | `TicketsService`, `QrCryptoService`, `TicketExpirationScheduler`; `TicketsController` | `electronic_tickets` | `GET /bookings/:bookingId/tickets`, `GET /tickets/:ticketCode` |
-| **`VerificationModule`** | Real-time online QR & manual `ticket_code` verification (`ACTIVE` $\rightarrow$ `USED`), signature/trip/operator/staff checks, verification attempt logging. | `TicketsModule`, `StaffModule`, `DatabaseModule` | `OnlineVerificationService`; `VerificationController` | `electronic_tickets`, `ticket_verification_logs` | `POST /operator/trips/:tripId/verify-online` |
-| **`OfflineSyncModule`** | Scoped minimized manifest + public verification key export, idempotent `log_uuid` batch upload reconciliation, non-destructive `DUPLICATE_CONFLICT`/`CANCELLED_CONFLICT` detection, Operator Manager conflict resolution (`OD-008`). | `TicketsModule`, `VerificationModule`, `StaffModule`, `AuditModule` | `OfflinePackageService`, `OfflineSyncService`, `ConflictResolutionService`; `OfflineSyncController` | `offline_sync_packages`, `offline_verification_records`, `sync_conflict_records` | `GET /operator/trips/:tripId/offline-package`, `POST /operator/offline-sync/upload`, `GET /operator/conflicts`, `POST /operator/conflicts/:id/resolve` |
-| **`NotificationsModule`** | Transactional outbox consumption, bilingual (`en`/`am`) message rendering (zero PII/secrets in lock-screen payloads), asynchronous FCM + SMTP dispatch, up to $3\times$ exponential retry. | `UsersModule`, `DatabaseModule` | `NotificationsService`, `NotificationDispatcherWorker`, `FcmProvider`, `SmtpEmailProvider`; `NotificationsController` | `notification_records` | `GET /notifications/me` *(internal worker handles outbound delivery)* |
+| **`AuthModule`** | Registration, credential login, JWT access ($\le 15\text{m}$) & refresh rotation, logout revocation, password reset/change, RBAC & Tenant Guards, rate limiting. | `UsersModule`, `OperatorsModule`, `AuditModule`, `NotificationsModule` | `AuthService`, `TokenService`, `JwtAuthGuard`, `RolesGuard`, `TenantGuard`; `AuthController` | `users`, `refresh_tokens`, `verification_tokens` | `POST /auth/register`, `POST /auth/verify`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/password/forgot`, `POST /auth/password/reset`, `PATCH /auth/password/change` |
+| **`UsersModule`** | Passenger profile CRUD, `en`/`am` language persistence, FCM device token updates, admin passenger suspension/reactivation. | `DatabaseModule`, `AuditModule` | `UsersService`, `PassengerProfileService`; `PassengerProfileController` | `users`, `passenger_profiles` | `GET /passengers/me`, `PATCH /passengers/me`, `GET /passengers/me/bookings` |
+| **`OperatorsModule`** | Prospective operator registration, company profile management, operator status queries (`APPROVED`, `SUSPENDED`). | `DatabaseModule`, `AuditModule`, `NotificationsModule` | `OperatorsService`; `OperatorsController` | `operators` | `POST /operators/register`, `GET /operator/profile`, `PATCH /operator/profile` |
+| **`StaffModule`** | Operator Staff CRUD, immediate token revocation upon deactivation, assigning/unassigning staff to scheduled trips. | `UsersModule`, `OperatorsModule`, `TripsModule`, `AuditModule` | `StaffService`, `StaffAssignmentService`; `StaffController` | `users`, `refresh_tokens`, `staff_trip_assignments` | `GET/POST /operator/staff`, `PATCH /operator/staff/:staffId`, `POST /operator/trips/:tripId/staff-assignments`, `DELETE /operator/trips/:tripId/staff-assignments/:staffId` |
+| **`LocationsModule`** | Admin CRUD & soft-deactivation of standardized bilingual (`name_en`, `name_am`, `terminal_name_en`, `terminal_name_am`) Ethiopian cities/terminals; public active list. | `DatabaseModule`, `AuditModule` | `LocationsService`; `LocationsController`, `AdminLocationsController` | `locations` | `GET /locations`, `POST /admin/locations`, `PATCH /admin/locations/:locationId` |
+| **`BusesModule`** | Operator bus registration (unique plate), status updates with active-trip guard, grid seat-layout configuration and booking-lock protection. | `OperatorsModule`, `DatabaseModule` | `BusesService`, `SeatLayoutService`; `BusesController` | `buses`, `bus_seat_templates` | `GET/POST /operator/buses`, `PATCH /operator/buses/:busId`, `PUT/GET /operator/buses/:busId/seat-layout` |
+| **`RoutesModule`** | Direct point-to-point route creation (`origin != dest`), duplicate active route prevention, deactivation lock when active future trips exist. | `LocationsModule`, `OperatorsModule` | `RoutesService`; `RoutesController` | `direct_routes` | `GET/POST /operator/routes`, `PATCH /operator/routes/:routeId` |
+| **`TripsModule`** | Trip creation (`DRAFT`/`PUBLISHED`), schedule/bus-overlap checks, publishing, rescheduling/compatible bus swap, cascading trip cancellation, live manifest, public direct trip search/filter/sort. | `RoutesModule`, `BusesModule`, `SeatInventoryModule`, `NotificationsModule`, `AuditModule` | `TripsService`, `TripSearchService`, `TripCancellationService`; `OperatorTripsController`, `PublicTripsController` | `trips`, `direct_routes`, `buses`, `operators` | `GET /trips/search`, `POST /operator/trips`, `PATCH /operator/trips/:tripId`, `PATCH /operator/trips/:tripId/publish`, `POST /operator/trips/:tripId/cancel`, `GET /operator/trips/:tripId/manifest` |
+| **`SeatInventoryModule`** | Trip seat initialization from bus template, live seat map retrieval, atomic `SELECT ... FOR UPDATE` 10-min seat holds ($1$–$5$ seats), manual hold release, scheduled expired-hold release (`@Cron`). | `TripsModule`, `AdminModule`, `DatabaseModule` | `SeatInventoryService`, `SeatHoldService`, `HoldExpirationScheduler`; `SeatsController` | `trip_seat_inventory`, `seat_holds` | `GET /trips/:tripId/seats`, `POST /trips/:tripId/holds`, `GET/DELETE /holds/:holdId` |
+| **`BookingsModule`** | Multi-passenger traveler-seat binding, `PENDING_PAYMENT` parent booking creation, passenger booking history, full-booking passenger cancellation ($\ge 24\text{h}$). | `SeatInventoryModule`, `TripsModule`, `AdminModule`, `NotificationsModule` | `BookingsService`, `BookingCancellationService`; `BookingsController` | `bookings`, `booking_passengers` | `POST /bookings`, `GET /bookings/:bookingId`, `POST /bookings/:bookingId/cancel`, `GET /bookings/:bookingId/refunds` |
+| **`PaymentsModule`** | Chapa Sandbox checkout initialization, HMAC webhook signature validation, server-to-server verification, idempotency, atomic booking confirmation, late-payment `RECONCILIATION_REQUIRED` handling, tiered $100\%$/$80\%$ refund workflow. | `BookingsModule`, `TicketsModule`, `NotificationsModule`, `AuditModule` | `PaymentsService`, `ChapaGatewayClient`, `WebhookService`, `RefundsService`; `PaymentsController`, `WebhooksController` | `payment_transactions`, `refund_transactions` | `POST /payments/initiate`, `POST /webhooks/chapa`, `GET /payments/:txRef/status`, `POST /admin/refunds/:refundId/complete` |
+| **`TicketsModule`** | Atomic generation of $1$ `ACTIVE` e-ticket per `BookingPassenger`, compact QR payload construction, Ed25519 asymmetric signing, passenger ticket listing, automatic trip-completion expiration (`@Cron`). | `CoreInfra`, `DatabaseModule` | `TicketsService`, `QrCryptoService`, `TicketExpirationScheduler`; `TicketsController` | `electronic_tickets` | `GET /bookings/:bookingId/tickets`, `GET /tickets/:ticketId` |
+| **`VerificationModule`** | Real-time online QR & manual `ticket_code` verification (`ACTIVE` $\rightarrow$ `USED`), signature/trip/operator/staff checks, verification attempt logging. | `TicketsModule`, `StaffModule`, `DatabaseModule` | `OnlineVerificationService`; `VerificationController` | `electronic_tickets`, `ticket_verification_logs` | `GET /verification/assigned-trips`, `POST /verification/trips/:tripId/verify` |
+| **`OfflineSyncModule`** | Scoped minimized manifest + public verification key export, idempotent `log_uuid` batch upload reconciliation, non-destructive `DUPLICATE_CONFLICT`/`CANCELLED_CONFLICT` detection, Operator Manager conflict resolution (`OD-008`). | `TicketsModule`, `VerificationModule`, `StaffModule`, `AuditModule` | `OfflinePackageService`, `OfflineSyncService`, `ConflictResolutionService`; `OfflineSyncController` | `offline_sync_packages`, `offline_verification_records`, `sync_conflict_records` | `GET /offline/trips/:tripId/package`, `POST /offline/sync-logs`, `GET /operator/sync-conflicts`, `PATCH /operator/sync-conflicts/:conflictId/resolve` |
+| **`NotificationsModule`** | Transactional outbox consumption, bilingual (`en`/`am`) message rendering (zero PII/secrets in lock-screen payloads), asynchronous FCM + SMTP dispatch, up to $3\times$ exponential retry. | `UsersModule`, `DatabaseModule` | `NotificationsService`, `NotificationDispatcherWorker`, `FcmProvider`, `SmtpEmailProvider`; `NotificationsController` | `notification_records` | `GET /notifications`, `PATCH /notifications/:notificationId/read` |
 | **`ReportsModule`** | Tenant-isolated Operator operational/financial reports (gross, refunded, net ETB, occupancy %), CSV/PDF export, Platform-wide Admin comparative reports. | `BookingsModule`, `PaymentsModule`, `TripsModule` | `OperatorReportsService`, `PlatformReportsService`, `ReportExportService`; `ReportsController` | Read-only aggregations across `bookings`, `payment_transactions`, `refund_transactions`, `trips` | `GET /operator/reports/summary`, `GET /operator/reports/export?format=csv\|pdf`, `GET /admin/reports/platform` |
-| **`AdminModule`** | Platform KPI dashboard, operator approval/rejection/suspension, passenger/admin account governance, cross-operator reconciliation monitor, platform policy configuration (`OD-001`–`OD-005`). | `OperatorsModule`, `UsersModule`, `PaymentsModule`, `AuditModule` | `AdminGovernanceService`, `PlatformPolicyService`; `AdminController` | `platform_policy_configs`, `operators`, `users`, `payment_transactions` | `GET /admin/dashboard/kpis`, `PATCH /admin/operators/:id/review`, `PATCH /admin/operators/:id/status`, `GET/PUT /admin/policies`, `GET /admin/reconciliations` |
+| **`AdminModule`** | Platform KPI dashboard, operator approval/rejection/suspension, passenger/admin account governance, cross-operator reconciliation monitor, platform policy configuration (`OD-001`–`OD-005`). | `OperatorsModule`, `UsersModule`, `PaymentsModule`, `AuditModule` | `AdminGovernanceService`, `PlatformPolicyService`; `AdminController` | `platform_policy_configs`, `operators`, `users`, `payment_transactions` | `GET /admin/dashboard/overview`, `GET /admin/operators`, `POST /admin/operators/:operatorId/review`, `PATCH /admin/operators/:operatorId/status`, `GET/PATCH /admin/passengers*`, `GET/PATCH /admin/policies`, `GET /admin/transactions`, `GET/POST/PATCH /admin/users*` |
 | **`AuditModule`** | Global interceptor/service appending structured immutable audit events (`actor_id`, `role`, `operator_id`, `ip_address`, `change_metadata`) and Admin audit search/filtering. | `DatabaseModule` | `AuditService`, `AuditLogInterceptor`; `AdminAuditController` | `audit_logs` | `GET /admin/audit-logs` *(strictly read-only; zero PUT/DELETE routes)* |
 
 ---
@@ -582,9 +582,9 @@ end
 * **Relevant Requirements:** `FR-064`, `FR-065`, `OD-007`, `NFR-024`.
 
 ### ADR-04: Web Dashboards Stack — React + TypeScript + Vite PWA
-* **Decision:** Build the Operator Web Dashboard (PWA) and Administrator Web Dashboard (SPA) using **React 18 + TypeScript + Vite**, with **Workbox** (Service Worker), **Dexie.js** (typed IndexedDB wrapper), and **`html5-qrcode` / `@zxing/browser`** (WebRTC camera decoding).
+* **Decision:** Build the Operator Web Dashboard (PWA) and Administrator Web Dashboard (SPA) inside `apps/web/` using **React 18+ + TypeScript + Vite**, with **Workbox** (Service Worker), **Dexie.js** (typed IndexedDB wrapper), and **`html5-qrcode` / `@zxing/browser`** (WebRTC camera decoding).
 * **Alternatives Considered:** (1) Flutter Web; (2) Angular; (3) Next.js SSR.
-* **Selected Approach:** Two Vite-built React TypeScript applications sharing a common accessible UI component library (`@bte/shared-ui`, WCAG 2.1 AA compliant).
+* **Selected Approach:** A Vite-built React TypeScript web application (`apps/web/`) hosting route-partitioned Operator PWA (`/operator/*`) and Administrator (`/admin/*`) portals with shared WCAG 2.1 AA components.
 * **Reasoning:** Flutter Web renders primarily via CanvasKit, which degrades native HTML semantic landmarks, keyboard tabbing, and screen-reader WCAG 2.1 AA accessibility (`NFR-035`) and produces large offline PWA bundles. React + TypeScript shares the exact TypeScript language and OpenAPI-generated DTO contracts with the NestJS backend, offers rock-solid WebRTC camera integration (`NFR-026`), and pairs cleanly with Workbox + Dexie.js for durable offline IndexedDB verification (`NFR-030`).
 * **Advantages:** Native semantic HTML/ARIA for WCAG 2.1 AA (`NFR-035`); tiny PWA payload for fast caching over Ethiopian mobile networks; shared TypeScript contracts with NestJS; mature CSV/PDF export libraries.
 * **Disadvantages:** Team maintains both Dart (mobile) and TypeScript (backend + web), rather than a single language across all three clients.
@@ -599,19 +599,19 @@ end
 * **Disadvantages:** Slightly higher polling overhead than push-based brokers at massive throughput (tens of thousands of messages/sec)—easily replaceable with BullMQ later without changing domain modules.
 * **Relevant Requirements:** `FR-047`, `FR-087`–`FR-090`, `BR-058`, `BR-069`, `NFR-010`, `NFR-011`, `NFR-023`.
 
-### ADR-06: Data Access & Migrations — Prisma ORM + Controlled Raw SQL for Critical Locks
-* **Decision:** Use **Prisma ORM** (with versioned SQL migrations in `prisma/migrations`) combined with explicit parameterized `$queryRaw` / `$transaction` blocks for `SELECT ... FOR UPDATE` seat locking and GiST exclusion constraints.
-* **Alternatives Considered:** (1) TypeORM; (2) Knex.js raw query builder.
-* **Selected Approach:** Prisma Client for strongly typed CRUD, DTO alignment, and automated SQL migration tracking, augmented with native PostgreSQL DDL migrations (custom triggers, partial unique indexes, GiST exclusion constraints) and explicit row-locking SQL inside `SeatHoldService` and `WebhookService`.
-* **Reasoning:** Standard ORMs abstract away row-level locking (`FOR UPDATE ORDER BY id ASC`) and PostgreSQL exclusion constraints. Combining Prisma's TypeScript type safety with raw SQL in the 3 concurrency-critical paths yields both high developer velocity and mathematical zero-double-booking certainty (`NFR-027`).
-* **Advantages:** Compile-time TypeScript query safety (`NFR-019`); deterministic versioned SQL migrations; full access to PostgreSQL triggers, partial indexes, and row locks.
-* **Disadvantages:** Custom PostgreSQL triggers/GiST constraints must be maintained in raw SQL migration files rather than Prisma DSL alone.
+### ADR-06: Data Access & Migrations — `pg` (`node-postgres`) + Kysely + Ordered Raw SQL Migrations
+* **Decision:** Use **`pg` (`node-postgres`)** paired with **Kysely** (SQL-first typed query builder) and **ordered raw `.sql` migrations** (`database/migrations/`), rather than an ORM with a parallel schema DSL.
+* **Alternatives Considered:** (1) Prisma ORM + `$queryRaw`; (2) TypeORM; (3) Knex.js raw query builder.
+* **Selected Approach:** A `DatabaseService` managing a `pg.Pool`, a Kysely instance (`PostgresDialect`) for `strict: true` compile-time query typing, and an explicit `withTransaction()` wrapper on a dedicated `pg.PoolClient` executing `BEGIN` → `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` → deterministic `SELECT ... FOR UPDATE ORDER BY id ASC` / `SKIP LOCKED` → `COMMIT`/`ROLLBACK`. Authoritative PostgreSQL DDL (`docs/database/physical_postgresql_schema.sql`) and versioned `.sql` migrations own all triggers, `btree_gist` exclusion constraints, and partial unique indexes directly.
+* **Reasoning:** The schema relies heavily on PostgreSQL-specific primitives (`EXCLUDE USING gist`, partial unique indexes, `DEFERRABLE` constraint triggers, `INET`, and trigger exceptions) that Prisma's schema DSL cannot natively model without shadow-DB drift. SQL-first Kysely + `pg` preserves exact TypeScript safety (`NFR-019`) and mathematical row-locking certainty (`NFR-027`) with a single source of truth.
+* **Advantages:** Compile-time TypeScript query safety; zero dual-schema drift; native `.forUpdate()` / `.skipLocked()` and full access to PostgreSQL error codes (`23505`, `23P01`, `P0001`).
+* **Disadvantages:** Table TypeScript interfaces in `apps/backend/src/database/` must stay synchronized with SQL migrations.
 * **Relevant Requirements:** `CD-03`, `NFR-019`, `NFR-027`, `NFR-028`.
 
 ### ADR-07: Repository Strategy — Pragmatic Monorepo vs. Separate Repositories
-* **Decision:** Use a **Pragmatic Monorepo** managing the NestJS backend, both React web dashboards, shared OpenAPI TypeScript contracts, Flutter mobile app, database migrations, and project documentation in one Git repository.
+* **Decision:** Use a **Pragmatic Monorepo** managing the NestJS backend, React web dashboards, Flutter mobile app, database migrations, and project documentation in one Git repository.
 * **Alternatives Considered:** Separate repositories (4–5 polyrepos: `bte-api`, `bte-mobile`, `bte-web-operator`, `bte-web-admin`, `bte-docs`).
-* **Selected Approach:** Single Git monorepo using `pnpm` workspaces for all TypeScript packages (`apps/api`, `apps/web-operator`, `apps/web-admin`, `packages/*`) alongside `apps/mobile-passenger` (Flutter) and `docs/`.
+* **Selected Approach:** Single Git monorepo using `npm` per app (`apps/backend`, `apps/web`) alongside `apps/mobile` (Flutter/Dart) and `docs/`.
 * **Reasoning:** In a tight **4-week vertical-slice capstone sprint** (`BTE-ODAR-1.1`), API contract changes (DTOs, enums, error codes like `ALREADY_SCANNED_LOCALLY` or `RECONCILIATION_REQUIRED`) span backend, web PWA, and mobile clients simultaneously. A monorepo enables atomic cross-stack pull requests, single-source-of-truth OpenAPI contract generation, and unified CI verification (`tsc`, ESLint, Jest, Flutter test) without version-publishing friction.
 * **Advantages:** Atomic schema + API + UI PRs; zero npm registry publishing overhead for shared types/UI; unified documentation and grading artifact for academic supervisors.
 * **Disadvantages:** CI pipelines must use path filters so Flutter builds do not re-run on web-only changes and vice versa.
@@ -622,55 +622,51 @@ end
 ## 9. Repository Structure
 
 ```text
-busticket-ethiopia/
+BusTicket/
 ├── .github/
-│   └── workflows/                     # Path-filtered CI (api-ci.yml, web-ci.yml, flutter-ci.yml)
+│   └── workflows/                     # Path-filtered CI (backend-ci.yml, web-ci.yml, flutter-ci.yml)
 ├── apps/
-│   ├── api/                           # NestJS Modular Monolith (Node.js / TypeScript)
+│   ├── backend/                       # NestJS Modular Monolith (Node.js / TypeScript, npm)
 │   │   ├── src/
 │   │   │   ├── common/                # Guards (JWT, RBAC, Tenant), Interceptors, Filters, Crypto (Ed25519)
-│   │   │   ├── config/                # Env validation schemas (Zod/Joi)
-│   │   │   ├── database/              # PostgreSQL pool, PrismaService, TransactionManager
+│   │   │   ├── config/                # Env validation schemas
+│   │   │   ├── database/              # pg Pool, Kysely types, DatabaseService & TransactionManager
+│   │   │   ├── health/                # GET /api/v1/health database readiness probe
 │   │   │   └── modules/               # 18 Domain Modules (auth, users, operators, staff, locations,
 │   │   │                              # buses, routes, trips, seat-inventory, bookings, payments,
 │   │   │                              # tickets, verification, offline-sync, notifications,
 │   │   │                              # reports, admin, audit)
-│   │   ├── test/
-│   │   │   ├── unit/                  # Jest unit tests (seat hold, fare math, QR crypto, sync rules)
-│   │   │   ├── integration/           # Real PostgreSQL concurrency (100 parallel holds) & idempotency tests
-│   │   │   └── e2e/                   # End-to-end REST API contract tests
-│   │   └── Dockerfile
-│   ├── web-operator/                  # Operator Web Dashboard PWA (React + TypeScript + Vite)
+│   │   └── test/                      # Jest unit, PostgreSQL concurrency integration, and e2e tests
+│   ├── web/                           # Operator PWA & Administrator Web Dashboard (React + TypeScript + Vite, npm)
 │   │   ├── src/
-│   │   │   ├── features/              # fleet, routes, trips, staff, scanner, offline-sync, conflicts, reports
+│   │   │   ├── features/              # operator (fleet, routes, trips, staff, scanner, conflicts, reports)
+│   │   │   │                          # & admin (kpis, operators, passengers, locations, policies, audits)
 │   │   │   ├── offline/               # Dexie.js IndexedDB schema, Ed25519 local verifier, sync engine
 │   │   │   └── sw/                    # Workbox Service Worker caching strategy
 │   │   └── tests/                     # Vitest + Playwright offline & accessibility (axe-core) tests
-│   ├── web-admin/                     # System Administrator Web Dashboard SPA (React + TypeScript + Vite)
-│   │   ├── src/features/              # kpis, operators, passengers, locations, policies, reconciliations, audits
-│   │   └── tests/                     # Vitest + Playwright WCAG 2.1 AA tests
-│   └── mobile-passenger/              # Passenger Mobile App (Flutter / Dart / Material 3 / Android API 26+)
+│   └── mobile/                        # Passenger Mobile App (Flutter / Dart / Material 3 / Android API 26+)
 │       ├── lib/
 │       │   ├── core/                  # Dio HTTP + JWT interceptor, SQLite DB, SecureStorage, L10n (en/am)
 │       │   └── features/              # auth, search, seat_selection (2D + TalkBack list), booking,
 │       │                              # payment_chapa, tickets_offline, notifications, profile
 │       ├── assets/fonts/              # Embedded Noto Sans Ethiopic font (NFR-018)
 │       └── test/                      # bloc_test unit tests, widget tests, TalkBack semantics tests
-├── packages/
-│   ├── api-contracts/                 # OpenAPI 3.0 generated TypeScript DTOs, domain enums, error codes
-│   └── shared-ui/                     # Shared WCAG 2.1 AA React components, contrast tokens, date (EAT) formatters
 ├── database/
-│   ├── schema/                        # Authoritative PostgreSQL DDL (bte_postgresql_schema.sql)
-│   ├── migrations/                    # Ordered versioned SQL migrations (tables, GiST constraints, triggers)
+│   ├── migrations/                    # Ordered versioned raw .sql migrations (tables, GiST constraints, triggers)
 │   ├── seeds/                         # Standardized Ethiopian bilingual locations & pilot test fixtures
 │   └── scripts/                       # Automated pg_dump backup & restore verification scripts (NFR-013)
 ├── docs/
-│   ├── srs/                           # BTE-SRS-1.1, BTE-BRS-1.1, BTE-RTM-1.1, BTE-ODAR-1.1
-│   ├── uml/                           # Use Case, Activity, Class, State Machine PlantUML & specs
-│   ├── database/                      # Conceptual/Logical ERDs & Database Design Specification
-│   └── architecture/                  # System Context, High-Level, Component, Deployment & ADRs
-├── docker-compose.yml                 # Local dev orchestration (PostgreSQL 15, NestJS API, MailHog SMTP)
-├── pnpm-workspace.yaml
+│   ├── api/                           # BTE-API-1.0 & OpenAPI 3.0.3 YAML (openapi_v1.yaml)
+│   ├── architecture/                  # System Context, High-Level, Component, Deployment & ADRs
+│   ├── database/                      # Database Design Specification & Physical PostgreSQL DDL
+│   ├── design/                        # Use Case, Activity, Class, State Machine & UI/UX specs
+│   ├── diagrams/                      # Editable PlantUML sources & PDF exports
+│   └── requirements/                  # BTE-SRS-1.1, BTE-BRS-1.1, BTE-RTM-1.1, BTE-ODAR-1.1
+├── docker-compose.yml                 # Local dev orchestration (PostgreSQL 15+, MailHog SMTP)
+├── .env.example
+├── .gitignore
+├── AGENTS.md
+├── PROGRESS.md
 └── README.md
 ```
 

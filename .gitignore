@@ -9,23 +9,44 @@ Thumbs.db
 
 # IDE
 .idea/
+*.iml
+*.ipr
+*.iws
 
 # Logs
 *.log
 
-# Node.js
+# Node.js / TypeScript / NestJS / Vite / Web
 node_modules/
+dist/
+dev-dist/
+*.tsbuildinfo
+.eslintcache
+.vite/
+coverage/
+playwright-report/
+test-results/
 
-# Flutter / Dart
+# Docker / Local database data
+pgdata/
+
+# Flutter / Dart / Android
 .dart_tool/
 .packages
 .flutter-plugins
 .flutter-plugins-dependencies
+.pub-cache/
+.pub/
+.widget_preview/
 build/
-coverage/
-
-# PHP / Laravel
-/vendor/
+**/doc/api/
+**/ios/Flutter/.last_build_id
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+local.properties
+*.jks
+*.keystore
 
 # Python
 __pycache__/

@@ -36,7 +36,7 @@ To maintain clear traceability between requirements and runtime architecture, ev
 * **Related BR IDs:** `BR-001`, `BR-069`, `BR-074`
 * **Scenario Description:** An unregistered user creates a Passenger account via the Flutter Android app, receives an asynchronous verification code via email, and verifies the account to activate login eligibility.
 
-![SD-01: Passenger Registration and Account Verification](./diagrams/sd01_passenger_registration.svg)
+![SD-01: Passenger Registration and Account Verification](../diagrams/source/sequence_01_passenger_registration_verification.puml)
 
 ### Diagram Explanation
 Models the two-phase registration flow separating synchronous database persistence from asynchronous email delivery (`NFR-011`) so transient email delays do not block account creation.
@@ -66,7 +66,7 @@ Models the two-phase registration flow separating synchronous database persisten
 * **Related BR IDs:** `BR-002`, `BR-003`, `BR-005`, `BR-007`, `BR-073`
 * **Scenario Description:** Any registered user authenticates to obtain a short-lived JWT access token (embedding authoritative `role` and `operator_id`) and a server-tracked refresh token, refreshes an expired access token via token rotation, and optionally logs out.
 
-![SD-02: User Login, Token Rotation Refresh, and Logout](./diagrams/sd02_user_login_refresh.svg)
+![SD-02: User Login, Token Rotation Refresh, and Logout](../diagrams/source/sequence_01_passenger_registration_verification.puml)
 
 ### Diagram Explanation
 Illustrates stateless JWT access tokens paired with server-tracked rotating refresh tokens (`NFR-002`, `NFR-023`). Embedding `role` and `operator_id` inside the signed JWT establishes the cryptographic foundation for multi-operator isolation across all subsequent requests.

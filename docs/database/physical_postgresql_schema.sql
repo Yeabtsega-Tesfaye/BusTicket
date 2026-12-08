@@ -15,14 +15,14 @@ CREATE TYPE user_role AS ENUM (
 );
 
 CREATE TYPE user_status AS ENUM (
-    'PENDING_VERIFICATION', 'ACTIVE', 'SUSPENDED', 'DEACTIVATED'
+    'PENDING_VERIFICATION', 'ACTIVE', 'SUSPENDED', 'INACTIVE'
 );
 
 CREATE TYPE operator_status AS ENUM (
     'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SUSPENDED'
 );
 
-CREATE TYPE language_code AS ENUM ('EN', 'AM');
+CREATE TYPE language_code AS ENUM ('en', 'am');
 
 CREATE TYPE token_purpose AS ENUM ('ACCOUNT_VERIFICATION', 'PASSWORD_RESET');
 
@@ -30,11 +30,15 @@ CREATE TYPE bus_status AS ENUM ('ACTIVE', 'MAINTENANCE', 'INACTIVE');
 
 CREATE TYPE seat_cell_type AS ENUM ('SEAT', 'AISLE', 'DRIVER', 'DOOR', 'EMPTY');
 
+CREATE TYPE seat_position_type AS ENUM ('WINDOW', 'AISLE', 'MIDDLE');
+
 CREATE TYPE trip_status AS ENUM (
     'DRAFT', 'PUBLISHED', 'DEPARTED', 'COMPLETED', 'CANCELLED'
 );
 
 CREATE TYPE seat_status AS ENUM ('AVAILABLE', 'HELD', 'BOOKED');
+
+CREATE TYPE seat_hold_status AS ENUM ('ACTIVE', 'CONSUMED', 'EXPIRED', 'RELEASED');
 
 CREATE TYPE booking_status AS ENUM (
     'PENDING_PAYMENT', 'CONFIRMED', 'EXPIRED', 'CANCELLED', 'COMPLETED'
@@ -52,7 +56,7 @@ CREATE TYPE ticket_status AS ENUM ('ACTIVE', 'USED', 'CANCELLED', 'EXPIRED');
 CREATE TYPE verification_mode AS ENUM ('ONLINE', 'OFFLINE_SYNC');
 
 CREATE TYPE offline_sync_status AS ENUM (
-    'PENDING_SYNC', 'SYNCED', 'DUPLICATE_CONFLICT', 'CANCELLED_CONFLICT', 'RESOLVED'
+    'PENDING_SYNC', 'SYNCED', 'DUPLICATE_CONFLICT', 'CANCELLED_CONFLICT', 'REJECTED', 'RESOLVED'
 );
 
 CREATE TYPE conflict_type AS ENUM ('DUPLICATE_CONFLICT', 'CANCELLED_CONFLICT');
@@ -71,6 +75,7 @@ CREATE TABLE operators (
     license_number          VARCHAR(80)     NOT NULL UNIQUE,
     contact_email           VARCHAR(255)    NOT NULL,
     contact_phone           VARCHAR(20)     NOT NULL,
+    headquarters_address    TEXT,
     status                  operator_status NOT NULL DEFAULT 'PENDING_APPROVAL',
     rejection_reason        TEXT,
     approved_by_admin_id    UUID,
@@ -91,7 +96,7 @@ CREATE TABLE users (
     password_hash           TEXT            NOT NULL,
     role                    user_role       NOT NULL,
     status                  user_status     NOT NULL DEFAULT 'PENDING_VERIFICATION',
-    preferred_language      language_code   NOT NULL DEFAULT 'EN',
+    preferred_language      language_code   NOT NULL DEFAULT 'en',
     employee_code           VARCHAR(40),
     created_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     updated_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
@@ -148,11 +153,12 @@ CREATE TABLE locations (
     name_en                 VARCHAR(120)    NOT NULL,
     name_am                 VARCHAR(120)    NOT NULL,
     region                  VARCHAR(100)    NOT NULL,
-    terminal_name           VARCHAR(150),
+    terminal_name_en        VARCHAR(150)    NOT NULL,
+    terminal_name_am        VARCHAR(150)    NOT NULL,
     is_active               BOOLEAN         NOT NULL DEFAULT TRUE,
     created_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     updated_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_locations_en_terminal UNIQUE (name_en, terminal_name)
+    CONSTRAINT uq_locations_en_terminal UNIQUE (name_en, terminal_name_en)
 );
 
 CREATE TABLE direct_routes (
@@ -182,25 +188,35 @@ CREATE TABLE buses (
     model                   VARCHAR(100)    NOT NULL,
     bus_class               VARCHAR(50)     NOT NULL,
     total_capacity          INTEGER         NOT NULL,
+    grid_rows               SMALLINT,
+    grid_columns            SMALLINT,
     status                  bus_status      NOT NULL DEFAULT 'ACTIVE',
     created_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     updated_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_bus_positive_capacity CHECK (total_capacity > 0 AND total_capacity <= 120),
+    CONSTRAINT chk_bus_positive_capacity CHECK (total_capacity BETWEEN 10 AND 80),
+    CONSTRAINT chk_bus_grid_dimensions CHECK (
+        (grid_rows IS NULL AND grid_columns IS NULL)
+        OR (grid_rows BETWEEN 1 AND 25 AND grid_columns BETWEEN 3 AND 6)
+    ),
     CONSTRAINT uq_buses_id_operator UNIQUE (id, operator_id)
 );
 
 CREATE TABLE bus_seat_templates (
-    id                      UUID            PRIMARY KEY DEFAULT gen_random_uuid(),
-    bus_id                  UUID            NOT NULL REFERENCES buses(id) ON DELETE CASCADE,
+    id                      UUID                PRIMARY KEY DEFAULT gen_random_uuid(),
+    bus_id                  UUID                NOT NULL REFERENCES buses(id) ON DELETE CASCADE,
     seat_label              VARCHAR(10),
-    row_number              SMALLINT        NOT NULL,
-    col_number              SMALLINT        NOT NULL,
-    cell_type               seat_cell_type  NOT NULL,
-    is_window               BOOLEAN         NOT NULL DEFAULT FALSE,
+    row_number              SMALLINT            NOT NULL,
+    col_number              SMALLINT            NOT NULL,
+    cell_type               seat_cell_type      NOT NULL,
+    position_type           seat_position_type,
     CONSTRAINT chk_seat_grid_positive CHECK (row_number > 0 AND col_number > 0),
     CONSTRAINT chk_seat_label_required CHECK (
         (cell_type = 'SEAT' AND seat_label IS NOT NULL AND length(trim(seat_label)) > 0)
         OR (cell_type <> 'SEAT' AND seat_label IS NULL)
+    ),
+    CONSTRAINT chk_seat_position_type CHECK (
+        (cell_type = 'SEAT' AND position_type IS NOT NULL)
+        OR (cell_type <> 'SEAT' AND position_type IS NULL)
     ),
     CONSTRAINT uq_bus_grid_coord UNIQUE (bus_id, row_number, col_number)
 );
@@ -262,14 +278,14 @@ CREATE UNIQUE INDEX uq_active_staff_trip_assignment
 -- ============================================================================
 
 CREATE TABLE seat_holds (
-    id                      UUID            PRIMARY KEY DEFAULT gen_random_uuid(),
-    passenger_id            UUID            NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    trip_id                 UUID            NOT NULL REFERENCES trips(id) ON DELETE RESTRICT,
-    seat_count              SMALLINT        NOT NULL,
-    expires_at_utc          TIMESTAMPTZ     NOT NULL,
+    id                      UUID                PRIMARY KEY DEFAULT gen_random_uuid(),
+    passenger_id            UUID                NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    trip_id                 UUID                NOT NULL REFERENCES trips(id) ON DELETE RESTRICT,
+    seat_count              SMALLINT            NOT NULL,
+    status                  seat_hold_status    NOT NULL DEFAULT 'ACTIVE',
+    expires_at_utc          TIMESTAMPTZ         NOT NULL,
     released_at_utc         TIMESTAMPTZ,
-    is_active               BOOLEAN         NOT NULL DEFAULT TRUE,
-    created_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    created_at_utc          TIMESTAMPTZ         NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_hold_seat_count CHECK (seat_count BETWEEN 1 AND 5),
     CONSTRAINT chk_hold_expiry CHECK (expires_at_utc > created_at_utc)
 );
@@ -277,7 +293,8 @@ CREATE TABLE seat_holds (
 CREATE TABLE trip_seat_inventory (
     id                      UUID            PRIMARY KEY DEFAULT gen_random_uuid(),
     trip_id                 UUID            NOT NULL REFERENCES trips(id) ON DELETE RESTRICT,
-    seat_template_id        UUID            NOT NULL REFERENCES bus_seat_templates(id) ON DELETE RESTRICT,
+    -- Nullable ON DELETE SET NULL so layout rebuilds on buses with only past COMPLETED/CANCELLED trips never fail.
+    seat_template_id        UUID            REFERENCES bus_seat_templates(id) ON DELETE SET NULL,
     seat_label              VARCHAR(10)     NOT NULL,
     status                  seat_status     NOT NULL DEFAULT 'AVAILABLE',
     seat_hold_id            UUID            REFERENCES seat_holds(id) ON DELETE SET NULL,
@@ -305,6 +322,7 @@ CREATE TABLE bookings (
     unit_fare_etb           NUMERIC(10,2)   NOT NULL,
     total_amount_etb        NUMERIC(10,2)   NOT NULL,
     status                  booking_status  NOT NULL DEFAULT 'PENDING_PAYMENT',
+    cancellation_reason     TEXT,
     created_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     confirmed_at_utc        TIMESTAMPTZ,
     cancelled_at_utc        TIMESTAMPTZ,
@@ -327,7 +345,7 @@ CREATE TABLE booking_passengers (
     seat_label              VARCHAR(10)     NOT NULL,
     traveler_full_name      VARCHAR(120)    NOT NULL,
     traveler_phone          VARCHAR(20)     NOT NULL,
-    id_reference            VARCHAR(60),
+    id_reference            VARCHAR(64),
     is_active_allocation    BOOLEAN         NOT NULL DEFAULT TRUE,
     created_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     CONSTRAINT fk_bp_booking_context
@@ -384,7 +402,8 @@ CREATE TABLE refund_transactions (
     refund_percent          SMALLINT        NOT NULL,
     reason                  TEXT            NOT NULL,
     status                  refund_status   NOT NULL DEFAULT 'PENDING',
-    gateway_refund_ref      VARCHAR(100)    UNIQUE,
+    gateway_refund_ref      VARCHAR(120)    UNIQUE,
+    admin_note              TEXT,
     processed_by_admin_id   UUID            REFERENCES users(id) ON DELETE RESTRICT,
     created_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     completed_at_utc        TIMESTAMPTZ,
@@ -439,6 +458,7 @@ CREATE TABLE offline_sync_packages (
 
 CREATE TABLE offline_verification_records (
     log_uuid                UUID                PRIMARY KEY,
+    -- Nullable: leave NULL (recording raw_ticket_code) on WRONG_OPERATOR / NOT_FOUND attempts so fk_ovr_ticket_tenant is not violated.
     ticket_id               UUID,
     raw_ticket_code         VARCHAR(64)         NOT NULL,
     trip_id                 UUID                NOT NULL,
@@ -459,6 +479,7 @@ CREATE TABLE offline_verification_records (
 
 CREATE TABLE ticket_verification_logs (
     id                      UUID                PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- Nullable: leave NULL (recording raw_ticket_code) on WRONG_OPERATOR / NOT_FOUND attempts so fk_tvl_ticket_tenant is not violated.
     ticket_id               UUID,
     raw_ticket_code         VARCHAR(64)         NOT NULL,
     trip_id                 UUID                NOT NULL,
@@ -520,16 +541,32 @@ CREATE TABLE notification_records (
     user_id                 UUID                 NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     booking_id              UUID                 REFERENCES bookings(id) ON DELETE RESTRICT,
     channel                 notification_channel NOT NULL,
-    language                language_code        NOT NULL DEFAULT 'EN',
+    language                language_code        NOT NULL DEFAULT 'en',
     event_type              VARCHAR(50)          NOT NULL,
     title                   VARCHAR(200)         NOT NULL,
     body                    TEXT                 NOT NULL,
     delivery_status         notification_status  NOT NULL DEFAULT 'QUEUED',
     retry_count             SMALLINT             NOT NULL DEFAULT 0,
     last_error              TEXT,
+    read_at_utc             TIMESTAMPTZ,
     created_at_utc          TIMESTAMPTZ          NOT NULL DEFAULT NOW(),
     sent_at_utc             TIMESTAMPTZ,
     CONSTRAINT chk_notification_retry_bounds CHECK (retry_count BETWEEN 0 AND 3)
+);
+
+CREATE TABLE idempotency_keys (
+    id                      UUID            PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_id                UUID            NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    idempotency_key         UUID            NOT NULL,
+    request_method          VARCHAR(10)     NOT NULL,
+    request_path            VARCHAR(255)    NOT NULL,
+    request_hash            VARCHAR(64)     NOT NULL,
+    response_status         SMALLINT        NOT NULL,
+    response_body           JSONB           NOT NULL,
+    created_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    expires_at_utc          TIMESTAMPTZ     NOT NULL,
+    CONSTRAINT uq_idempotency_actor_scope UNIQUE (actor_id, idempotency_key, request_method, request_path),
+    CONSTRAINT chk_idempotency_expiry CHECK (expires_at_utc > created_at_utc)
 );
 
 CREATE TABLE platform_policy_configs (
@@ -544,10 +581,10 @@ CREATE TABLE platform_policy_configs (
     updated_by_admin_id         UUID            NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     updated_at_utc              TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_policy_bounds CHECK (
-        seat_hold_minutes BETWEEN 5 AND 30
-        AND max_passengers_per_booking BETWEEN 1 AND 10
-        AND booking_cutoff_minutes >= 15
-        AND cancellation_deadline_hours >= 1
+        seat_hold_minutes BETWEEN 1 AND 60
+        AND max_passengers_per_booking BETWEEN 1 AND 5
+        AND booking_cutoff_minutes BETWEEN 15 AND 360
+        AND cancellation_deadline_hours BETWEEN 1 AND 168
         AND full_refund_hours >= cancellation_deadline_hours
         AND partial_refund_percent BETWEEN 0 AND 100
     )
@@ -620,6 +657,8 @@ CREATE TRIGGER trg_protect_payment_immutability
     BEFORE UPDATE ON payment_transactions
     FOR EACH ROW EXECUTE FUNCTION protect_payment_financial_fields();
 
+-- NOTE: Transaction update order invariant — UPDATE refund_transactions (e.g. PENDING -> COMPLETED)
+-- MUST execute BEFORE updating payment_transactions.status to 'REFUNDED', otherwise this trigger rejects the mutation.
 CREATE OR REPLACE FUNCTION enforce_refund_ceiling()
 RETURNS TRIGGER AS $$
 DECLARE
@@ -701,7 +740,7 @@ CREATE INDEX idx_tsi_expired_holds
 
 CREATE INDEX idx_seat_holds_active_expiry
     ON seat_holds (expires_at_utc)
-    WHERE is_active = TRUE;
+    WHERE status = 'ACTIVE';
 
 CREATE INDEX idx_bookings_passenger_status_created
     ON bookings (passenger_id, status, created_at_utc DESC);
@@ -738,6 +777,12 @@ CREATE INDEX idx_tvl_ticket_scanned
 CREATE INDEX idx_notifications_pending_retry
     ON notification_records (delivery_status, created_at_utc)
     WHERE delivery_status = 'QUEUED';
+
+CREATE INDEX idx_notifications_user_created
+    ON notification_records (user_id, created_at_utc DESC);
+
+CREATE INDEX idx_idempotency_keys_expires
+    ON idempotency_keys (expires_at_utc);
 
 CREATE INDEX idx_audit_logs_operator_action_time
     ON audit_logs (operator_id, action_type, created_at_utc DESC);

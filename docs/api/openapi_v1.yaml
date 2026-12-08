@@ -1484,7 +1484,7 @@ components:
         maxPassengersPerBooking:
           type: integer
           minimum: 1
-          maximum: 10
+          maximum: 5
           example: 5
         bookingCutoffMinutes:
           type: integer
@@ -1496,6 +1496,16 @@ components:
           minimum: 1
           maximum: 168
           example: 24
+        fullRefundHours:
+          type: integer
+          minimum: 1
+          maximum: 336
+          example: 48
+        partialRefundPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 80
     AuditLogEntry:
       type: object
       properties:
