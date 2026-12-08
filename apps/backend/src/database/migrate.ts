@@ -23,7 +23,7 @@ function resolveMigrationsDir(): string {
  * Applies ordered raw .sql migrations inside PostgreSQL transactions and tracks checksums.
  */
 async function runMigrations(): Promise<void> {
-  const env = validateEnv(process.env as Record<string, unknown>);
+  const env = validateEnv(process.env);
   const migrationsDir = resolveMigrationsDir();
   const files = readdirSync(migrationsDir)
     .filter((file) => file.endsWith('.sql'))
@@ -62,6 +62,22 @@ async function runMigrations(): Promise<void> {
         }
         console.log(`[db:migrate] Skipping already applied: ${filename}`);
         continue;
+      }
+
+      if (filename === '0001_initial_schema.sql') {
+        const baselineCheck = await client.query<{
+          existing_users: string | null;
+        }>("SELECT to_regclass('public.users')::text AS existing_users");
+        if (baselineCheck.rows[0]?.existing_users) {
+          await client.query(
+            'INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)',
+            [filename, checksum],
+          );
+          console.log(
+            `[db:migrate] Baselined pre-applied initial schema: ${filename}`,
+          );
+          continue;
+        }
       }
 
       console.log(`[db:migrate] Applying ${filename}...`);

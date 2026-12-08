@@ -9,6 +9,10 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import type { ErrorDetail } from '../exceptions/domain.exception';
+import {
+  localizeErrorMessage,
+  resolveAcceptLanguage,
+} from '../i18n/error-messages';
 import type { RequestWithId } from '../middleware/request-id.middleware';
 
 export interface ErrorResponseBody {
@@ -81,6 +85,16 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const extracted = this.extractError(exception);
     const requestId = request.requestId ?? randomUUID();
     const path = request.originalUrl || request.url;
+    const rawAcceptLanguage =
+      typeof request.header === 'function'
+        ? request.header('accept-language')
+        : request.headers?.['accept-language'];
+    const language = resolveAcceptLanguage(rawAcceptLanguage);
+    const localizedMessage = localizeErrorMessage(
+      extracted.code,
+      extracted.message,
+      language,
+    );
 
     if (extracted.statusCode >= 500) {
       this.logger.error(
@@ -94,7 +108,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       error: {
         statusCode: extracted.statusCode,
         code: extracted.code,
-        message: extracted.message,
+        message: localizedMessage,
         ...(extracted.details ? { details: extracted.details } : {}),
       },
       meta: {

@@ -1,5 +1,6 @@
 import { Controller, Get, HttpStatus } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from '../common/decorators/auth.decorators';
 import { DomainException } from '../common/exceptions/domain.exception';
 import { DatabaseService } from '../database/database.service';
 
@@ -14,6 +15,7 @@ export interface HealthCheckResponse {
 }
 
 @ApiTags('0. System Health')
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(private readonly databaseService: DatabaseService) {}

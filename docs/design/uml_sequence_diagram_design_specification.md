@@ -66,15 +66,15 @@ Models the two-phase registration flow separating synchronous database persisten
 * **Related BR IDs:** `BR-002`, `BR-003`, `BR-005`, `BR-007`, `BR-073`
 * **Scenario Description:** Any registered user authenticates to obtain a short-lived JWT access token (embedding authoritative `role` and `operator_id`) and a server-tracked refresh token, refreshes an expired access token via token rotation, and optionally logs out.
 
-![SD-02: User Login, Token Rotation Refresh, and Logout](../diagrams/source/sequence_01_passenger_registration_verification.puml)
+![SD-02: User Login, Token Rotation Refresh, and Logout](../diagrams/source/sequence_02_user_login_token_refresh.puml)
 
 ### Diagram Explanation
 Illustrates stateless JWT access tokens paired with server-tracked rotating refresh tokens (`NFR-002`, `NFR-023`). Embedding `role` and `operator_id` inside the signed JWT establishes the cryptographic foundation for multi-operator isolation across all subsequent requests.
 
 ### Participants and Responsibilities
 * **Client App (Flutter / Web):** Sends login and refresh payloads over HTTPS TLS 1.2+ and stores tokens securely.
-* **Auth & Tenant Guard Service:** Enforces brute-force rate limits (`NFR-005`), checks password hashes, verifies account/operator status, and rotates refresh tokens.
-* **PostgreSQL Database:** Tracks active/revoked refresh token hashes and records failed-login bursts in `AuditLog`.
+* **Auth & Tenant Guard Service:** Enforces brute-force rate limits (`NFR-005`), checks password hashes, verifies account status (`ACTIVE`) and operator onboarding eligibility (rejecting `PENDING_APPROVAL` / `REJECTED` operators with `403 OPERATOR_NOT_APPROVED` per `BR-004`, while permitting `SUSPENDED` operator login/refresh solely for pre-confirmed booking fulfillment per `BR-008`), and rotates refresh tokens.
+* **PostgreSQL Database:** Tracks active/revoked refresh token hashes (`refresh_tokens`, `revoked_at_utc`, `token_family_id`) and records failed-login bursts in `audit_logs`.
 
 ### Important Message Explanations
 * `signAccessJWT(sub, role, operatorId, ttl=15m)`: Binds the authenticated user's authoritative role and tenant scope cryptographically.
@@ -82,8 +82,8 @@ Illustrates stateless JWT access tokens paired with server-tracked rotating refr
 
 ### Error and Alternative Scenarios
 * **Rate Limit Exceeded (`429`):** Blocks brute-force attacks and writes an immutable `FAILED_LOGIN_BURST` audit log (`FR-099`).
-* **Deactivated Operator Staff (`401`/`403`):** Immediately fails refresh and forces re-authentication (`FR-018`).
-* **Logout (`FR-003`):** Calls `POST /api/v1/auth/logout` to mark `revoked = true` in `refresh_sessions`.
+* **Deactivated Operator Staff (`401`/`403`):** Immediately fails refresh and protected calls and forces re-authentication (`FR-018`).
+* **Logout (`FR-003`):** Calls `POST /api/v1/auth/logout` to set `revoked_at_utc = NOW()` in `refresh_tokens`.
 
 ---
 

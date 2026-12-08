@@ -126,6 +126,7 @@ CREATE TABLE passenger_profiles (
 CREATE TABLE refresh_tokens (
     id                      UUID            PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id                 UUID            NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_family_id         UUID            NOT NULL DEFAULT gen_random_uuid(),
     token_hash              VARCHAR(255)    NOT NULL UNIQUE,
     expires_at_utc          TIMESTAMPTZ     NOT NULL,
     revoked_at_utc          TIMESTAMPTZ,
@@ -138,10 +139,12 @@ CREATE TABLE verification_tokens (
     user_id                 UUID            NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     purpose                 token_purpose   NOT NULL,
     code_hash               VARCHAR(255)    NOT NULL,
+    attempt_count           SMALLINT        NOT NULL DEFAULT 0,
     expires_at_utc          TIMESTAMPTZ     NOT NULL,
     used_at_utc             TIMESTAMPTZ,
     created_at_utc          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_verif_token_expiry CHECK (expires_at_utc > created_at_utc)
+    CONSTRAINT chk_verif_token_expiry CHECK (expires_at_utc > created_at_utc),
+    CONSTRAINT chk_verif_attempt_count CHECK (attempt_count >= 0)
 );
 
 -- ============================================================================
@@ -789,3 +792,11 @@ CREATE INDEX idx_audit_logs_operator_action_time
 
 CREATE INDEX idx_audit_logs_actor_time
     ON audit_logs (actor_id, created_at_utc DESC);
+
+CREATE INDEX idx_refresh_tokens_active_user
+    ON refresh_tokens (user_id)
+    WHERE revoked_at_utc IS NULL;
+
+CREATE INDEX idx_verification_tokens_user_purpose
+    ON verification_tokens (user_id, purpose)
+    WHERE used_at_utc IS NULL;

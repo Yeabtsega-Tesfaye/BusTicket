@@ -148,6 +148,7 @@ export interface PassengerProfilesTable {
 export interface RefreshTokensTable {
   id: Generated<string>;
   user_id: string;
+  token_family_id: Generated<string>;
   token_hash: string;
   expires_at_utc: TimestampColumn;
   revoked_at_utc: NullableTimestampColumn;
@@ -159,6 +160,7 @@ export interface VerificationTokensTable {
   user_id: string;
   purpose: TokenPurpose;
   code_hash: string;
+  attempt_count: Generated<number>;
   expires_at_utc: TimestampColumn;
   used_at_utc: NullableTimestampColumn;
   created_at_utc: TimestampColumn;

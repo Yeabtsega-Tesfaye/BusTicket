@@ -52,8 +52,8 @@ Analyzing the 27 candidate concepts against 3NF/BCNF normalization principles an
 | `passenger_profiles` | `user_id` | `UUID` | PK, FK `users(id)` | NO | YES | — | 1:1 passenger extension |
 | `passenger_profiles` | `fcm_device_token` | `TEXT` | — | YES | NO | — | Android FCM push token |
 | `passenger_profiles` | `email_verified`, `notify_via_push`, `notify_via_email` | `BOOLEAN` | — | NO | NO | `FALSE`/`TRUE`/`TRUE` | Channel toggles |
-| `refresh_tokens` | `id`, `user_id`, `token_hash`, `expires_at_utc`, `revoked_at_utc` | `UUID`, `UUID`, `VARCHAR(255)`, `TIMESTAMPTZ` | PK `id`, FK `users(id)` | `revoked_at_utc` YES | `token_hash` | `gen_random_uuid()` | `expires_at_utc > created_at_utc` |
-| `verification_tokens` | `id`, `user_id`, `purpose`, `code_hash`, `expires_at_utc`, `used_at_utc` | `UUID`, `UUID`, `token_purpose`, `VARCHAR(255)`, `TIMESTAMPTZ` | PK `id`, FK `users(id)` | `used_at_utc` YES | NO | `gen_random_uuid()` | Single-use OTP/reset token (`FR-001`, `FR-004`) |
+| `refresh_tokens` | `id`, `user_id`, `token_family_id`, `token_hash`, `expires_at_utc`, `revoked_at_utc` | `UUID`, `UUID`, `UUID`, `VARCHAR(255)`, `TIMESTAMPTZ` | PK `id`, FK `users(id)` | `revoked_at_utc` YES | `token_hash` | `gen_random_uuid()` | `expires_at_utc > created_at_utc`; partial active index `(user_id)` |
+| `verification_tokens` | `id`, `user_id`, `purpose`, `code_hash`, `attempt_count`, `expires_at_utc`, `used_at_utc` | `UUID`, `UUID`, `token_purpose`, `VARCHAR(255)`, `SMALLINT`, `TIMESTAMPTZ` | PK `id`, FK `users(id)` | `used_at_utc` YES | NO | `gen_random_uuid()`, `0` | Single-use OTP/reset token; `attempt_count >= 0` (`FR-001`, `FR-004`) |
 
 ### 2.2 Transportation & Inventory
 

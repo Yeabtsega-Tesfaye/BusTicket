@@ -126,4 +126,46 @@ describe('HttpExceptionFilter', () => {
       message: 'An unexpected internal error occurred.',
     });
   });
+
+  it('localizes error messages when Accept-Language header requests Amharic', () => {
+    const response: MockResponse = {
+      status: jest.fn<MockResponse, [number]>(),
+      json: jest.fn<MockResponse, [ErrorResponseBody]>(),
+    };
+    response.status.mockImplementation((code: number) => {
+      response.statusCode = code;
+      return response;
+    });
+    response.json.mockImplementation((payload: ErrorResponseBody) => {
+      response.body = payload;
+      return response;
+    });
+
+    const amRequest = {
+      method: 'POST',
+      originalUrl: '/api/v1/auth/login',
+      url: '/api/v1/auth/login',
+      requestId: 'c39f2c71-48d8-4a94-9e70-6a98e1b0a123',
+      headers: { 'accept-language': 'am' },
+    };
+    const host = {
+      switchToHttp: () => ({
+        getRequest: () => amRequest,
+        getResponse: () => response,
+      }),
+    } as unknown as ArgumentsHost;
+
+    filter.catch(
+      new DomainException(
+        HttpStatus.UNAUTHORIZED,
+        'INVALID_CREDENTIALS',
+        'Invalid login credentials.',
+      ),
+      host,
+    );
+
+    expect(response.body?.error.message).toBe(
+      'መለያ ወይም የይለፍ ቃል ትክክል አይደለም።',
+    );
+  });
 });
