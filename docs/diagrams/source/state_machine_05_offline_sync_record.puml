@@ -1,0 +1,20 @@
+@startuml state_machine_05_offline_sync_record
+skinparam shadowing false
+skinparam StateBackgroundColor #F8FAFC
+skinparam StateBorderColor #334155
+skinparam ArrowColor #334155
+
+title SM-05: OfflineVerificationRecord Synchronization State Machine
+
+[*] --> PENDING_SYNC : recordOfflineScan() [valid or rejected local scan saved in IndexedDB]
+
+PENDING_SYNC --> SYNCED : uploadBatch() [central ticket ACTIVE -> USED, or rejected scan logged]
+PENDING_SYNC --> DUPLICATE_CONFLICT : uploadBatch() [valid offline scan & central ticket already USED]
+PENDING_SYNC --> CANCELLED_CONFLICT : uploadBatch() [valid offline scan & central ticket CANCELLED]
+
+DUPLICATE_CONFLICT --> RESOLVED : resolveConflict() [Operator Manager submits outcome & note (OD-008)]
+CANCELLED_CONFLICT --> RESOLVED : resolveConflict() [Operator Manager submits outcome & note (OD-008)]
+
+SYNCED --> [*]
+RESOLVED --> [*]
+@enduml

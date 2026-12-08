@@ -1,0 +1,57 @@
+@startuml activity_05_individual_eticket_generation
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-05: Individual E-Ticket Generation and Offline Caching
+
+|Backend|
+start
+:Receive confirmed booking event\n(booking_id);
+|Database|
+:Retrieve all linked traveler-seat pairs\n(1 to 5 BookingPassenger rows) and trip details;
+|Backend|
+:BEGIN Atomic Ticket Issuance Transaction;
+
+repeat
+  :Select next traveler-seat pair;
+  :Generate globally unique human-readable\nticket_id linked to parent booking;
+  :Construct compact QR payload\n(ticket_id, trip_id, operator_id,\nseat_label, issued_at);
+  :Sign QR payload using backend asymmetric\nprivate key (Ed25519 / ECDSA P-256);
+  |Database|
+  :Insert ElectronicTicket record\n(status = ACTIVE, signed_qr_payload);
+  |Backend|
+repeat while (More Traveler-Seat Pairs Remaining?) is ([Yes])
+-> [All Travelers Processed];
+
+|Database|
+if (All Tickets Persisted Cleanly?) then ([Persistence Error])
+  :ROLLBACK Transaction and raise\noperational alert for atomic retry;
+  stop
+else ([Committed])
+  :COMMIT Transaction;
+endif
+
+|Backend|
+fork
+  |Notification Service|
+  :Enqueue asynchronous bilingual confirmation\n(FCM Push + Email in user language);
+  if (Notification Delivery Succeeded?) then ([Transient Error])
+    :Retry up to 3 times with\nexponential backoff (No booking rollback);
+  else ([Delivered])
+    :Mark NotificationRecord as SENT;
+  endif
+fork again
+  |Flutter App|
+  :Fetch confirmed booking and all\nindividual electronic tickets;
+  :Render unique QR code + ticket_id\nfor each traveler card;
+  :Cache tickets and signed QR payloads\nin local device storage for offline access;
+  |Passenger|
+  :Swipe between individual traveler tickets\n(Supports TalkBack readout & Full-Screen QR);
+end fork
+stop
+@enduml

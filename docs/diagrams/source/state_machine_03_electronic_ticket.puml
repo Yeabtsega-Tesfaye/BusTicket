@@ -1,0 +1,19 @@
+@startuml state_machine_03_electronic_ticket
+skinparam shadowing false
+skinparam StateBackgroundColor #F8FAFC
+skinparam StateBorderColor #334155
+skinparam ArrowColor #334155
+
+title SM-03: ElectronicTicket Lifecycle State Machine
+
+[*] --> ACTIVE : issueTicket() [parent Booking transitioned to CONFIRMED]
+
+ACTIVE --> USED : verifyOnline() [valid signature & assigned staff & trip match]
+ACTIVE --> USED : syncOfflineValidScan() [central ticket still ACTIVE & no conflict]
+ACTIVE --> CANCELLED : bookingCancelled() [passenger or operator cancellation]
+ACTIVE --> EXPIRED : tripCompleted() [unscanned ticket when Trip -> COMPLETED]
+
+USED --> [*]
+CANCELLED --> [*]
+EXPIRED --> [*]
+@enduml

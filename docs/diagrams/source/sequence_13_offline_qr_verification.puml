@@ -1,0 +1,81 @@
+@startuml sequence_13_offline_qr_verification
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-13: Pre-Departure Manifest Download and Offline Local QR Verification
+
+actor "Operator Staff" as Staff
+participant "Operator Web\nDashboard (PWA)" as OpUI
+database "Browser IndexedDB /\nLocal Cache" as IDB
+participant "NestJS REST\nAPI" as API
+participant "Offline Sync\nService" as SyncSvc
+database "PostgreSQL\nDatabase" as DB
+
+== Phase 1: Pre-Departure Sync (Online) ==
+Staff -> OpUI : Select assigned trip & click "Prepare Offline"
+activate OpUI
+OpUI -> API : GET /api/v1/offline/trips/{tripId}/package [Staff JWT]
+activate API
+API -> SyncSvc : buildTripOfflinePackage(staffId, jwtOperatorId, tripId)
+activate SyncSvc
+SyncSvc -> DB : Verify staff ACTIVE, assigned to tripId,\nand trip.operator_id == jwtOperatorId;\nSELECT minimized tickets (ticket_id, status, traveler_name, seat_label)
+activate DB
+DB --> SyncSvc : minimizedManifest[] (No emails/phones/payments — NFR-033)
+deactivate DB
+SyncSvc --> API : {tripMeta, manifest[], publicKeyEd25519, syncedAtUTC}
+deactivate SyncSvc
+API --> OpUI : 200 OK {offlinePackage}
+deactivate API
+OpUI -> IDB : Save manifest[], publicKeyEd25519, tripMeta\n& cache PWA scanner shell via Service Worker
+activate IDB
+IDB --> OpUI : persisted
+deactivate IDB
+OpUI --> Staff : Show "Offline Ready" badge
+
+== Phase 2: Boarding Verification (Internet Unavailable — Zero Backend Calls) ==
+Staff -> OpUI : Scan passenger QR code offline\n(or enter manual ticket_id)
+OpUI -> IDB : Load publicKeyEd25519, tripManifest,\nand localScans for tripId
+activate IDB
+IDB --> OpUI : {publicKey, manifestMap, localScanHistory}
+deactivate IDB
+
+OpUI -> OpUI : verifyEd25519Locally(qrPayload, publicKey)\n[Completes <= 300ms — NFR-009]
+
+alt Invalid Signature or Wrong Trip/Operator
+  OpUI -> IDB : Insert local log (logUuid, INVALID_SIGNATURE|WRONG_TRIP, PENDING_SYNC)
+  activate IDB
+  IDB --> OpUI : saved
+  deactivate IDB
+  OpUI --> Staff : Display INVALID + error tone
+else Valid Signature & Trip Binding
+  OpUI -> OpUI : Lookup ticketId in manifestMap\n& check localScanHistory
+
+  alt Ticket Not in Synchronized Manifest
+    OpUI -> IDB : Insert local log (logUuid, UNSYNCHRONIZED_TICKET, PENDING_SYNC)
+    activate IDB
+    IDB --> OpUI : saved
+    deactivate IDB
+    OpUI --> Staff : Display INVALID — UNSYNCHRONIZED_TICKET
+  else Synced Status != ACTIVE (CANCELLED / USED)
+    OpUI -> IDB : Insert local log (logUuid, CANCELLED_AT_SYNC, PENDING_SYNC)
+    activate IDB
+    IDB --> OpUI : saved
+    deactivate IDB
+    OpUI --> Staff : Display INVALID — CANCELLED_AT_SYNC + error tone
+  else Already Scanned on This Device
+    OpUI -> IDB : Insert local log (logUuid, ALREADY_SCANNED_LOCALLY, PENDING_SYNC)
+    activate IDB
+    IDB --> OpUI : saved
+    deactivate IDB
+    OpUI --> Staff : Display INVALID — ALREADY_SCANNED_LOCALLY + error tone
+  else Valid Offline Ticket (First Scan on Device)
+    OpUI -> IDB : Mark ticket locally scanned &\nINSERT offline_logs (logUuid, ticketId, staffId,\ndeviceId, scannedAtUTC, VALID_OFFLINE, PENDING_SYNC)
+    activate IDB
+    IDB --> OpUI : saved
+    deactivate IDB
+    OpUI --> Staff : Display VALID_OFFLINE (traveler, seat)\n+ positive chime + increment PENDING_SYNC badge
+  end
+end
+deactivate OpUI
+@enduml

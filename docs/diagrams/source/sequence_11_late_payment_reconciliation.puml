@@ -1,0 +1,68 @@
+@startuml sequence_11_late_payment_reconciliation
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-11: Late Verified Payment After Hold Expiration and Reconciliation
+
+participant "Chapa Payment\nGateway" as Chapa
+participant "NestJS REST\nAPI" as API
+database "PostgreSQL\nDatabase" as DB
+participant "Notification Service\n(Async Queue)" as Notif
+participant "Admin Web\nDashboard" as AdminUI
+actor "System\nAdministrator" as Admin
+
+Chapa ->> API : Signed webhook (tx_ref, success) [Arrives at T+10m 20s]
+activate API
+API -> Chapa : GET /v1/transaction/verify/{tx_ref}
+activate Chapa
+Chapa --> API : 200 OK {status: "success", amount, currency: "ETB"}
+deactivate Chapa
+
+critical ACID Seat Availability & Late-Payment Protection Check
+  API -> DB : BEGIN
+  activate DB
+  API -> DB : SELECT booking, seat_holds FROM bookings WHERE id=$1 FOR UPDATE;\nSELECT seat_label, status, hold_id FROM trip_seat_inventory\nWHERE trip_id=$2 AND seat_label IN (...) ORDER BY seat_label FOR UPDATE
+  DB --> API : Booking = EXPIRED; Seat 2A = BOOKED (by Passenger B)
+
+  alt All Original Seats Still AVAILABLE (Unclaimed by Others)
+    API -> DB : Re-lock seats -> BOOKED;\nPayment -> SUCCESSFUL; Booking -> CONFIRMED;\nIssue individual tickets (SD-09)
+    DB --> API : recoveredAndConfirmed
+  else One or More Seats Taken by Another Passenger (Conflict)
+    API -> DB : UPDATE payment_transactions\nSET status = 'RECONCILIATION_REQUIRED', verified_at = NOW();\n(Keep Booking = EXPIRED; Do NOT alter Passenger B's seats)
+    API -> DB : INSERT refund_transactions\n(payment_id, amount = 100% paid_amount,\nreason = 'LATE_PAYMENT_HOLD_EXPIRED', status = 'PENDING')
+    API -> DB : INSERT audit_logs\n(action = 'PAYMENT_RECONCILIATION_FLAGGED', entity = payment_id)
+    DB --> API : reconciliationRecorded
+  end
+  API -> DB : COMMIT
+  deactivate DB
+end
+
+par Alert Passenger and System Administrator
+  API ->> Notif : enqueueLatePaymentRefundNotice(passengerId, tx_ref, amount, lang)
+else
+  API ->> AdminUI : Raise RECONCILIATION_REQUIRED alert badge
+end
+API --> Chapa : 200 OK
+deactivate API
+
+opt Administrator Resolves Reconciliation Refund
+  Admin -> AdminUI : Open Payment Reconciliation Queue (UC-40)
+  activate AdminUI
+  AdminUI -> API : POST /api/v1/admin/refunds/{refundId}/execute [Admin JWT]
+  activate API
+  API -> Chapa : Initiate 100% refund (or record manual disbursement ref)
+  activate Chapa
+  Chapa --> API : Refund confirmed
+  deactivate Chapa
+  API -> DB : UPDATE refund_transactions SET status='COMPLETED';\nUPDATE payment_transactions SET status='REFUNDED';\nINSERT audit_logs (REFUND_COMPLETED)
+  activate DB
+  DB --> API : finalized
+  deactivate DB
+  API ->> Notif : enqueueRefundCompleted(passengerId, amount, lang)
+  API --> AdminUI : 200 OK {status: "REFUNDED"}
+  deactivate API
+  AdminUI --> Admin : Reconciliation item closed
+  deactivate AdminUI
+end
+@enduml

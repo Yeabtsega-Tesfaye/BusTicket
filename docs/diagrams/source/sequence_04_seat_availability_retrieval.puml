@@ -1,0 +1,41 @@
+@startuml sequence_04_seat_availability_retrieval
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-04: Live Trip Seat Availability Retrieval
+
+actor "Passenger\n(or Guest)" as Passenger
+participant "Flutter Android\nApp" as Flutter
+participant "NestJS REST\nAPI" as API
+database "PostgreSQL\nDatabase" as DB
+
+Passenger -> Flutter : Tap selected trip card
+activate Flutter
+Flutter -> API : GET /api/v1/trips/{tripId}/seats
+activate API
+API -> DB : SELECT trip.status, trip.departure_time,\noperator.status FROM trips JOIN operators
+activate DB
+DB --> API : tripMeta
+deactivate DB
+
+alt Trip Cancelled, Past Cutoff (1h), or Operator Suspended
+  API --> Flutter : 410 Gone {code: "TRIP_NOT_BOOKABLE"}
+  Flutter --> Passenger : Show "Trip closed for booking"\nand return to search results
+else Trip Published & Within Booking Window
+  opt Clean Stale Expired Holds On-Demand
+    API -> DB : UPDATE trip_seat_inventory\nSET status = 'AVAILABLE', hold_id = NULL\nWHERE trip_id = $1 AND status = 'HELD'\nAND hold_expires_at <= NOW()
+    activate DB
+    DB --> API : releasedCount
+    deactivate DB
+  end
+  API -> DB : SELECT seat_label, row_num, col_num,\ncell_type, position_meta, status\nFROM trip_seat_inventory WHERE trip_id = $1\nORDER BY row_num, col_num
+  activate DB
+  DB --> API : seatLayoutAndStates[]
+  deactivate DB
+  API --> Flutter : 200 OK {tripMeta, maxSeats: 5, seats[]}
+  Flutter --> Passenger : Render 2D seat map OR accessible\nTalkBack linear list (Row/Seat/Position/State)
+end
+deactivate API
+deactivate Flutter
+@enduml

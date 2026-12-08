@@ -1,0 +1,60 @@
+@startuml sequence_08_payment_webhook_verification
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-08: Chapa Webhook Handling and Server-to-Server Verification
+
+participant "Chapa Payment\nGateway" as Chapa
+participant "NestJS REST\nAPI" as API
+database "PostgreSQL\nDatabase" as DB
+
+Chapa ->> API : POST /api/v1/webhooks/chapa\nHeaders: {x-chapa-signature}\nBody: {tx_ref, event, status}
+activate API
+API -> API : computeHMAC(rawBody, CHAPA_WEBHOOK_SECRET)\n& timingSafeEqual(x-chapa-signature)
+
+alt Invalid or Missing Webhook Signature
+  API -> DB : INSERT AuditLog (INVALID_WEBHOOK_SIGNATURE, ip)
+  activate DB
+  DB --> API : logged
+  deactivate DB
+  API --> Chapa : 401 Unauthorized (Zero state mutation)
+else Valid Cryptographic Signature
+  API -> DB : SELECT payment, booking.total_amount_etb\nFROM payment_transactions JOIN bookings\nWHERE tx_ref = $1
+  activate DB
+  DB --> API : paymentRecord
+  deactivate DB
+
+  alt Payment Already Finalized (SUCCESSFUL / RECONCILIATION_REQUIRED)
+    API --> Chapa : 200 OK {idempotent: true, skipped: true}
+  else Payment Pending Verification
+    API -> Chapa : GET /v1/transaction/verify/{tx_ref}\n[Bearer CHAPA_SECRET]
+    activate Chapa
+    Chapa --> API : 200 OK {status, amount, currency, reference}
+    deactivate Chapa
+
+    API -> API : Verify providerStatus == "success",\namount == booking.total_amount_etb,\ncurrency == "ETB", tx_ref matches
+
+    alt Verified Success & Amount/Currency Match
+      API -> API : Hand off to Transactional Confirmation (SD-09)\nor Late-Payment Reconciliation (SD-11)
+      API --> Chapa : 200 OK {processed: true}
+    else Verified Status == "pending"
+      API -> DB : Keep payment status = 'PENDING'
+      activate DB
+      DB --> API : unchanged
+      deactivate DB
+      API --> Chapa : 200 OK {state: "PENDING"}
+    else Verified Status == "failed" / "cancelled"
+      API -> API : Hand off to Payment Failure Handler (SD-10)
+      API --> Chapa : 200 OK {state: "FAILED"}
+    else Amount or Currency Mismatch (Tampering / Discrepancy)
+      API -> DB : UPDATE payment_transactions\nSET status = 'RECONCILIATION_REQUIRED';\nINSERT AuditLog (PAYMENT_AMOUNT_MISMATCH)
+      activate DB
+      DB --> API : flagged
+      deactivate DB
+      API --> Chapa : 200 OK {flagged: "RECONCILIATION_REQUIRED"}
+    end
+  end
+end
+deactivate API
+@enduml

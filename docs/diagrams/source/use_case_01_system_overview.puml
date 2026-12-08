@@ -1,0 +1,119 @@
+@startuml use_case_01_system_overview
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam actorStyle awesome
+skinparam linetype ortho
+
+title BusTicket Ethiopia — System-Level Use Case Diagram (v1.0)
+
+' Primary Human Actors (Left Side)
+actor "Guest\n(Unregistered User)" as Guest
+actor "Authenticated User" as AuthUser <<Abstract>>
+actor "Passenger" as Passenger
+actor "Operator Manager" as OpMgr
+actor "Operator Staff" as OpStaff
+actor "System Administrator" as SysAdmin
+
+' Actor Generalization
+Passenger -|> AuthUser
+OpMgr -|> AuthUser
+OpStaff -|> AuthUser
+SysAdmin -|> AuthUser
+
+' System Boundary
+rectangle "BusTicket Ethiopia Platform" {
+
+  package "Identity & Access" {
+    usecase "UC-01: Register\nPassenger Account" as UC01
+    usecase "UC-02: Authenticate &\nManage Session" as UC02
+    usecase "UC-03: Recover or\nChange Password" as UC03
+    usecase "UC-07: Submit Operator\nRegistration Request" as UC07
+  }
+
+  package "Passenger Booking & Ticketing (Flutter Android)" {
+    usecase "UC-04/05: Manage Profile,\nLanguage & History" as UC04_05
+    usecase "UC-18/20: Search Trips &\nView Seat Availability" as UC18_20
+    usecase "UC-21/23: Hold Seats &\nCreate Multi-Passenger Booking" as UC21_23
+    usecase "UC-24: Initiate Online\nPayment via Chapa" as UC24
+    usecase "UC-25/26/28: Verify Payment &\nGenerate Signed QR E-Tickets" as UC25_28
+    usecase "UC-27: View & Present\nOffline E-Tickets" as UC27
+    usecase "UC-35/36: Cancel Booking\n& Process Refund" as UC35_36
+  }
+
+  package "Operator Management & Verification (Web Dashboard)" {
+    usecase "UC-09/10/11: Manage Profile,\nStaff & Trip Assignments" as UC09_11
+    usecase "UC-12/14/19: Manage Buses,\nSeat Maps & Direct Routes" as UC12_19
+    usecase "UC-15/16/17: Manage Trips,\nCancellations & Manifests" as UC15_17
+    usecase "UC-30: Verify Passenger\nTicket Online" as UC30
+    usecase "UC-31/32/33: Sync Package &\nVerify Tickets Offline" as UC31_33
+    usecase "UC-34: Reconcile Offline\nVerification Conflicts" as UC34
+    usecase "UC-38: Generate & Export\nOperator Reports" as UC38
+  }
+
+  package "Platform Governance (Admin Web Dashboard)" {
+    usecase "UC-06/08: Manage Passengers\n& Operator Approvals" as UC06_08
+    usecase "UC-13: Manage Standardized\nBilingual Locations" as UC13
+    usecase "UC-39/40/41: Platform Reports,\nMonitoring & Policies" as UC39_41
+    usecase "UC-42: Record & Review\nImmutable Audit Logs" as UC42
+  }
+
+  package "Automated Platform Services" {
+    usecase "UC-22: Execute Scheduled Hold\n& Ticket Expirations" as UC22
+    usecase "UC-37: Dispatch Bilingual\nLifecycle Notifications" as UC37
+  }
+}
+
+' External & Supporting Actors (Right Side)
+actor "Chapa Payment\nGateway" as Chapa <<External System>>
+actor "Firebase Cloud\nMessaging (FCM)" as FCM <<External System>>
+actor "Email Notification\nService" as Email <<External System>>
+actor "System Scheduler\n(Time)" as Scheduler <<External Trigger>>
+
+' Primary Associations
+Guest --> UC01
+Guest --> UC07
+Guest --> UC18_20
+
+AuthUser --> UC02
+AuthUser --> UC03
+
+Passenger --> UC04_05
+Passenger --> UC18_20
+Passenger --> UC21_23
+Passenger --> UC24
+Passenger --> UC27
+Passenger --> UC35_36
+
+OpMgr --> UC09_11
+OpMgr --> UC12_19
+OpMgr --> UC15_17
+OpMgr --> UC30
+OpMgr --> UC34
+OpMgr --> UC38
+
+OpStaff --> UC30
+OpStaff --> UC31_33
+
+SysAdmin --> UC06_08
+SysAdmin --> UC13
+SysAdmin --> UC39_41
+SysAdmin --> UC42
+
+' External System & Time Associations
+UC24 --> Chapa
+Chapa --> UC25_28
+UC35_36 --> Chapa
+
+UC37 --> FCM
+UC37 --> Email
+Scheduler --> UC22
+Scheduler --> UC37
+
+' Key Cross-Package Relationships
+UC25_28 ..> UC37 : <<include>>
+UC35_36 ..> UC37 : <<include>>
+UC34 ..> UC31_33 : <<extend>>
+
+@enduml

@@ -1,0 +1,66 @@
+@startuml architecture_04_deployment
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam NodeBackgroundColor #F8FAFC
+skinparam NodeBorderColor #334155
+skinparam ArrowColor #334155
+
+title BusTicket Ethiopia — Deployment Diagram
+
+node "Passenger Android Device\n(Android 8.0+ / API 26)" as AndroidNode {
+  artifact "BusTicket Ethiopia APK\n(Flutter / Dart / Material 3)" as FlutterApk
+  database "Local SQLite DB\n(Offline E-Tickets & Prefs)" as MobileSqlite
+  FlutterApk --> MobileSqlite
+}
+
+node "Operator Staff / Manager Device\n(Desktop / Tablet / Smartphone Browser)" as OpBrowserNode {
+  component "Modern Browser\n(Chrome / Firefox / Edge)" as OpBrowser {
+    artifact "Operator Web PWA\n(React TS + Service Worker)" as OpPwa
+    database "IndexedDB\n(Trip Manifests, Public Key,\nPENDING_SYNC Logs)" as OpIdb
+    [WebRTC Camera API] as CamApi
+    OpPwa --> OpIdb
+    OpPwa --> CamApi
+  }
+}
+
+node "Administrator Workstation\n(Desktop Browser)" as AdminBrowserNode {
+  artifact "Admin Web Dashboard SPA\n(React TS)" as AdminSpa
+}
+
+cloud "Application Hosting Environment (Linux / Docker)" as CloudEnv #EEF2FF {
+  node "Edge Reverse Proxy\n(Nginx / Caddy)" as NginxNode {
+    [TLS 1.2+ Termination\nHTTP->HTTPS Redirect\nStatic SPA/PWA Hosting] as Nginx
+  }
+
+  node "Stateless API Container(s)\n(Node.js 20 LTS)" as ApiNode {
+    artifact "NestJS Backend API\n(TypeScript Modular Monolith)" as NestApi
+    [Ed25519 Private Key\n(Env Secret / KMS)] as PrivKey
+    NestApi --> PrivKey
+  }
+
+  node "Database Server\n(Managed PostgreSQL 15+)" as DbNode {
+    database "busticket_ethiopia DB\n(ACID, Row Locks, Triggers)" as PgDb
+    artifact "Daily pg_dump Backup\n(Encrypted Off-Host Storage)" as Backup
+    PgDb ..> Backup : Automated daily
+  }
+
+  Nginx --> NestApi : Internal HTTP
+  NestApi --> PgDb : TLS / Parameterized SQL (TCP 5432)
+}
+
+cloud "External Cloud Services" as ExtCloud #FFFBEB {
+  node "Chapa Payment Gateway\n(Sandbox)" as ChapaNode
+  node "Firebase Cloud Messaging\n(Google Play Services)" as FcmNode
+  node "Transactional Email\n(SMTP Sandbox)" as SmtpNode
+}
+
+FlutterApk --> Nginx : HTTPS (TLS 1.2+ / REST)
+OpPwa --> Nginx : HTTPS (TLS 1.2+ / REST)\n[Works Offline via SW+IDB]
+AdminSpa --> Nginx : HTTPS (TLS 1.2+ / REST)
+ChapaNode --> Nginx : Signed HTTPS Webhook
+
+NestApi --> ChapaNode : HTTPS REST (Init / Verify / Refund)
+NestApi --> FcmNode : HTTPS FCM HTTP v1 API
+NestApi --> SmtpNode : STARTTLS / SMTPS
+FcmNode ..> FlutterApk : Push Notification
+@enduml

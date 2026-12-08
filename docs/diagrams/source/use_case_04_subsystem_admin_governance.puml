@@ -1,0 +1,65 @@
+@startuml use_case_04_subsystem_admin_governance
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam actorStyle awesome
+
+title BusTicket Ethiopia — Subsystem C: Administration, Governance & Identity
+
+actor "Guest\n(Prospective Operator)" as Guest
+actor "Authenticated User" as AuthUser <<Abstract>>
+actor "System Administrator" as SysAdmin
+
+SysAdmin -|> AuthUser
+
+rectangle "Administration, Governance & Security Subsystem" {
+
+  package "Shared Identity & Access" {
+    usecase "UC-02: Authenticate &\nManage Session (RBAC)" as UC02
+    usecase "UC-03: Recover or\nChange Password" as UC03
+  }
+
+  package "Onboarding & Master Data" {
+    usecase "UC-07: Submit Operator\nRegistration Request" as UC07
+    usecase "UC-08: Review & Manage\nOperator Status" as UC08
+    usecase "UC-06: Manage Passenger\nAccounts" as UC06
+    usecase "UC-13: Manage Standardized\nBilingual Locations" as UC13
+  }
+
+  package "Oversight, Policy & Audit" {
+    usecase "UC-40: Monitor Platform\nOperations & Reconciliations" as UC40
+    usecase "UC-36: Process Manual /\nReconciliation Refund" as UC36
+    usecase "UC-41: Configure Platform\nPolicies & Admin Accounts" as UC41
+    usecase "UC-39: Generate Platform-\nWide Reports" as UC39
+    usecase "UC-42: Record & Review\nImmutable Audit Logs" as UC42
+  }
+}
+
+actor "Chapa Payment\nGateway" as Chapa <<External System>>
+actor "Email Notification\nService" as Email <<External System>>
+
+' Associations
+Guest --> UC07
+AuthUser --> UC02
+AuthUser --> UC03
+
+SysAdmin --> UC06
+SysAdmin --> UC08
+SysAdmin --> UC13
+SysAdmin --> UC39
+SysAdmin --> UC40
+SysAdmin --> UC41
+SysAdmin --> UC42
+
+UC03 --> Email
+UC08 --> Email
+UC36 --> Chapa
+
+' Include & Extend Relationships
+UC08 ..> UC42 : <<include>>
+UC41 ..> UC42 : <<include>>
+UC36 ..> UC40 : <<extend>>\n[RECONCILIATION_REQUIRED\nitem resolved]
+UC36 ..> UC42 : <<include>>
+
+@enduml

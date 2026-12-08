@@ -1,0 +1,72 @@
+@startuml activity_06_online_qr_verification
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-06: Online Passenger QR Ticket Verification
+
+|Operator Staff|
+start
+:Log in to Operator Web Dashboard;
+|Backend|
+:Authenticate staff token and verify\nACTIVE status + operator_id scope;
+|Operator Staff|
+:Select assigned active trip for boarding;
+|Operator Dashboard|
+if (Connectivity Status?) then ([Internet Unavailable])
+  :Switch to Offline QR Verification\nWorkflow (AD-07);
+  stop
+else ([Internet Available])
+  :Initialize HTTPS WebRTC camera scanner;
+  |Operator Staff|
+  if (QR Code Scannable?) then ([Scan QR])
+    :Scan passenger ticket QR code;
+  else ([Manual Fallback])
+    :Enter human-readable ticket_id manually;
+  endif
+  |Operator Dashboard|
+  :Transmit verification payload and\nselected trip_id to Backend;
+  |Backend|
+  :Confirm staff assignment to trip_id\nand verify asymmetric QR signature;
+  if (Signature & Assignment Valid?) then ([Invalid Signature / Unauthorized])
+    |Database|
+    :Record rejected VerificationLog\n(INVALID_SIGNATURE or UNAUTHORIZED);
+    |Operator Dashboard|
+    :Display high-contrast INVALID alert\nand play rejection audio tone;
+    stop
+  else ([Valid Signature])
+    |Database|
+    :BEGIN ACID Transaction\nSELECT ElectronicTicket FOR UPDATE;
+    |Backend|
+    if (Ticket Belongs to Operator & Selected Trip?) then ([Wrong Trip / Wrong Operator / Not Found])
+      |Database|
+      :Record rejected VerificationLog\n(WRONG_TRIP / WRONG_OPERATOR / NOT_FOUND);
+      :COMMIT Transaction;
+      |Operator Dashboard|
+      :Display INVALID with exact rejection code\nand play rejection audio tone;
+      stop
+    else ([Trip & Operator Match])
+      if (Ticket Status == ACTIVE?) then ([Already Used / Cancelled / Expired])
+        |Database|
+        :Record rejected VerificationLog\n(ALREADY_USED / CANCELLED / EXPIRED);
+        :COMMIT Transaction;
+        |Operator Dashboard|
+        :Display INVALID with reason\n(and original boarding time if ALREADY_USED)\n+ play rejection tone;
+        stop
+      else ([Ticket ACTIVE])
+        |Database|
+        :Update ElectronicTicket status\nfrom ACTIVE to USED;
+        :Insert TicketVerificationLog\n(mode=ONLINE, outcome=VALID,\nstaff_id, timestamp_utc);
+        :COMMIT Transaction;
+        |Operator Dashboard|
+        :Display high-contrast VALID result\n(traveler name, seat label)\n+ play distinct positive chime;
+        stop
+      endif
+    endif
+  endif
+endif
+@enduml

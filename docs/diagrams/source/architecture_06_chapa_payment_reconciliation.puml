@@ -1,0 +1,64 @@
+@startuml architecture_06_chapa_payment_reconciliation
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ParticipantBackgroundColor #F8FAFC
+skinparam ParticipantBorderColor #334155
+
+title BusTicket Ethiopia — Chapa Payment, Verification & Reconciliation Architecture
+
+actor "Passenger" as Pax
+participant "Flutter App" as App
+participant "PaymentsModule\n(NestJS)" as PayMod
+participant "TicketsModule\n(Ed25519)" as TktMod
+database "PostgreSQL" as PG
+participant "Chapa Sandbox" as Chapa
+participant "NotificationsModule\n(Outbox)" as Notif
+
+Pax -> App : Tap Pay Now (Booking in PENDING_PAYMENT)
+App -> PayMod : POST /payments/initiate {bookingId}
+PayMod -> PG : Verify ownership, PENDING_PAYMENT, & unexpired SeatHold
+PayMod -> PG : INSERT payment_transactions (PENDING, unique merchant_tx_ref)
+PayMod -> Chapa : POST /v1/transaction/initialize (tx_ref, amount, ETB, webhook_url)
+Chapa --> PayMod : {checkout_url}
+PayMod --> App : {checkout_url, tx_ref}
+App -> Chapa : Open hosted checkout UI (Zero card/PIN data stored in app)
+Pax -> Chapa : Authorize payment in Chapa UI
+Chapa --> App : Redirect back (App displays "Verifying Payment..." only)
+
+== Asynchronous Backend Verification (Authoritative Source of Truth) ==
+Chapa -> PayMod : POST /webhooks/chapa (Payload + HMAC-SHA256 Signature)
+PayMod -> PayMod : Verify HMAC signature against CHAPA_WEBHOOK_SECRET
+alt Invalid Signature
+  PayMod -> PG : Append security event to audit_logs
+  PayMod --> Chapa : HTTP 401/403 (Zero state change)
+else Valid Signature
+  PayMod -> PG : SELECT payment_transactions WHERE merchant_tx_ref = $ref FOR UPDATE
+  alt Already Finalized (SUCCESSFUL / RECONCILIATION_REQUIRED / REFUNDED)
+    PayMod --> Chapa : HTTP 200 OK (Idempotent no-op)
+  else Status == PENDING
+    PayMod -> Chapa : GET /v1/transaction/verify/{tx_ref} (Server-to-Server Inquiry)
+    Chapa --> PayMod : Authoritative {status, amount, currency, gateway_tx_id}
+    PayMod -> PayMod : Assert amount == booking.total_amount_etb AND currency == 'ETB'
+
+    alt Verified Failed / Cancelled
+      PayMod -> PG : UPDATE payment_transactions SET status = FAILED
+      PayMod -> Notif : Enqueue bilingual payment-failed alert (Hold remains retryable)
+    else Verified Success & Amount Valid
+      PayMod -> PG : BEGIN ACID TX: Lock booking, seat_hold, & trip_seat_inventory FOR UPDATE
+      alt Seats Still Held for This Booking (or Unallocated)
+        PayMod -> PG : Payment -> SUCCESSFUL; Booking -> CONFIRMED; Seats -> BOOKED
+        PayMod -> TktMod : Generate 1..5 individual ACTIVE tickets + Ed25519 QR signatures
+        TktMod -> PG : INSERT electronic_tickets (Same ACID TX)
+        PayMod -> PG : COMMIT
+        PayMod -> Notif : Enqueue async bilingual confirmation (FCM + Email)
+      else Hold Expired & >= 1 Seat Re-Booked by Another Passenger
+        PayMod -> PG : Payment -> RECONCILIATION_REQUIRED; Booking stays EXPIRED
+        PayMod -> PG : INSERT refund_transactions (100%, PENDING) + audit_logs alert
+        PayMod -> PG : COMMIT (New seat owner's reservation is untouched)
+        PayMod -> Notif : Notify Passenger & System Administrator
+      end
+    end
+    PayMod --> Chapa : HTTP 200 OK
+  end
+end
+@enduml

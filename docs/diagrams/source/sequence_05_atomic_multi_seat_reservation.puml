@@ -1,0 +1,67 @@
+@startuml sequence_05_atomic_multi_seat_reservation
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-05: Atomic Multi-Seat Reservation (Concurrent Contention Scenario)
+
+actor "Passenger A" as PassA
+participant "Flutter App A" as AppA
+actor "Passenger B" as PassB
+participant "Flutter App B" as AppB
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+database "PostgreSQL\nDatabase" as DB
+
+PassA -> AppA : Select seats [2A, 2B] & tap Reserve
+activate AppA
+AppA -> API : POST /api/v1/trips/{tripId}/holds\n{seatLabels: ["2A", "2B"]} [JWT A]
+activate API
+
+PassB -> AppB : Concurrently select [2A, 2C] & tap Reserve
+activate AppB
+AppB -> API : POST /api/v1/trips/{tripId}/holds\n{seatLabels: ["2A", "2C"]} [JWT B]
+
+API -> Auth : verifyJWT(JWT A) & verifyJWT(JWT B)
+activate Auth
+Auth --> API : {userA: PASSENGER}, {userB: PASSENGER}
+deactivate Auth
+
+API -> API : Validate 1 <= count <= 5 (OD-002)\n& departure_time - 1h > NOW() (OD-003)
+
+critical ACID Transaction — Passenger A Acquires Row Locks First
+  API -> DB : BEGIN (Tx A)
+  activate DB
+  API -> DB : SELECT id, seat_label, status, hold_expires_at\nFROM trip_seat_inventory\nWHERE trip_id=$1 AND seat_label IN ('2A','2B')\nORDER BY seat_label FOR UPDATE
+  DB --> API : Rows [2A: AVAILABLE, 2B: AVAILABLE] (Locked by Tx A)
+  API -> DB : INSERT seat_holds (userA, expires_at = NOW() + 10m);\nUPDATE trip_seat_inventory SET status='HELD',\nhold_id=holdA, hold_expires_at=NOW()+10m\nWHERE id IN (2A, 2B)
+  DB --> API : 2 rows updated
+  API -> DB : COMMIT (Tx A — Locks Released)
+  deactivate DB
+end
+
+API --> AppA : 201 Created {holdId: holdA, expiresAt: T+10m, seats: ["2A","2B"]}
+AppA --> PassA : Start 10-min countdown timer\n(TalkBack alerts scheduled at 2m & 30s)
+deactivate AppA
+
+critical ACID Transaction — Passenger B Evaluates After Tx A Commits
+  API -> DB : BEGIN (Tx B)
+  activate DB
+  API -> DB : SELECT id, seat_label, status, hold_expires_at\nFROM trip_seat_inventory\nWHERE trip_id=$1 AND seat_label IN ('2A','2C')\nORDER BY seat_label FOR UPDATE
+  DB --> API : Rows [2A: HELD (unexpired), 2C: AVAILABLE]
+
+  alt All Requested Seats Available (or Expired Hold)
+    API -> DB : Lock all requested seats & COMMIT (Tx B)
+    DB --> API : committed
+  else One or More Seats Unavailable (Seat 2A is HELD)
+    API -> DB : ROLLBACK (Tx B — Zero partial seats held; 2C remains AVAILABLE)
+    DB --> API : rolled back
+  end
+  deactivate DB
+end
+
+API --> AppB : 409 Conflict {code: "SEATS_UNAVAILABLE", unavailable: ["2A"]}
+deactivate API
+AppB --> PassB : Display "Seat 2A is no longer available"\nand auto-refresh live seat map
+deactivate AppB
+@enduml

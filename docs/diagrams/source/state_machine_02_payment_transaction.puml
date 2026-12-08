@@ -1,0 +1,22 @@
+@startuml state_machine_02_payment_transaction
+skinparam shadowing false
+skinparam StateBackgroundColor #F8FAFC
+skinparam StateBorderColor #334155
+skinparam ArrowColor #334155
+
+title SM-02: PaymentTransaction Lifecycle State Machine
+
+[*] --> PENDING : initiatePayment() [booking == PENDING_PAYMENT & hold active]
+
+PENDING --> SUCCESSFUL : webhookVerified() [Chapa status == success & seats locked & amount/ETB valid]
+PENDING --> FAILED : webhookVerified() [Chapa status == failed/cancelled/timeout]
+PENDING --> RECONCILIATION_REQUIRED : webhookVerified() [Chapa status == success & hold expired / seats unavailable]
+
+SUCCESSFUL --> PARTIALLY_REFUNDED : refundCompleted() [0 < cumulativeRefund < amountEtb (80% tier)]
+SUCCESSFUL --> REFUNDED : refundCompleted() [cumulativeRefund == amountEtb (100% tier)]
+PARTIALLY_REFUNDED --> REFUNDED : refundCompleted() [cumulativeRefund == amountEtb]
+RECONCILIATION_REQUIRED --> REFUNDED : fullRefundCompleted() [100% reconciliation refund settled]
+
+FAILED --> [*]
+REFUNDED --> [*]
+@enduml

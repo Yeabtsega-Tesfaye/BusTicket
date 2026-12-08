@@ -1,0 +1,61 @@
+@startuml activity_02_trip_search
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-02: Direct Intercity Trip Search
+
+|Passenger|
+start
+:Open Trip Search screen in Flutter App;
+|Flutter App|
+:Request active standardized locations\nin active language (EN / AM);
+|Backend|
+:Fetch ACTIVE locations;
+|Database|
+:Query active bilingual locations;
+|Flutter App|
+:Populate origin and destination selectors\nwith English/Amharic display names;
+
+|Passenger|
+:Select origin location, destination location,\nand travel date (EAT);
+|Flutter App|
+:Submit search criteria;
+|Backend|
+:Validate search criteria\n(Origin != Destination, Date >= Today EAT,\nlocations ACTIVE);
+if (Search Criteria Valid?) then ([Invalid Criteria])
+  |Flutter App|
+  :Display localized validation message\n(e.g., Origin and destination must differ);
+  stop
+else ([Valid Criteria])
+  |Database|
+  :Query direct trips where:\n- route matches (origin, destination)\n- date matches travel_date_EAT\n- trip status = PUBLISHED\n- operator status = APPROVED\n- departure_time - 1h > now();
+  :Calculate live AVAILABLE seat count\n(excluding active HELD and BOOKED seats);
+  |Backend|
+  :Assemble trip summaries\n(operator, bus class, times in EAT,\nflat ETB fare, available seats);
+  if (Matching Trips Found?) then ([No Trips Found])
+    |Flutter App|
+    :Display localized empty-state message\nwith option to change date or route;
+    stop
+  else ([Trips Found])
+    |Flutter App|
+    :Render matching trips with TalkBack\nSemantics labels and non-color indicators;
+    |Passenger|
+    if (Apply Filter or Sort?) then ([Yes])
+      :Filter by operator or sort by\ndeparture time / ETB fare;
+      |Flutter App|
+      :Re-order or filter displayed trips;
+    else ([No])
+    endif
+    |Passenger|
+    :Select desired trip with\nAVAILABLE seats > 0;
+    |Flutter App|
+    :Navigate to Live Seat Availability\n(Proceed to AD-03);
+    stop
+  endif
+endif
+@enduml

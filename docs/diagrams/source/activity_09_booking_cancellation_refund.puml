@@ -1,0 +1,84 @@
+@startuml activity_09_booking_cancellation_refund
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-09: Full-Booking Cancellation and Tiered Refund Processing
+
+|Passenger|
+start
+:Open confirmed booking and select Cancel Booking;
+|Flutter App|
+:Display full-booking cancellation notice (OD-009)\nand estimated tiered refund preview;
+|Passenger|
+:Confirm full-booking cancellation;
+|Flutter App|
+:Submit cancellation request for booking_id;
+
+|Backend|
+:Verify booking ownership and CONFIRMED status;
+if (Owner & Status Valid?) then ([Unauthorized / Not Confirmed])
+  |Flutter App|
+  :Display 403/409 rejection message;
+  stop
+else ([Valid])
+  |Backend|
+  :Check cancellation deadline\n(departure_time - 24h > now — OD-004);
+  if (Before 24h Deadline?) then ([Past Cancellation Deadline])
+    |Flutter App|
+    :Display 400 error citing 24-hour\nnon-refundable cutoff policy;
+    stop
+  else ([Within Deadline])
+    |Database|
+    :BEGIN ACID Transaction\nLock Booking, ElectronicTickets, and Seats;
+    :Check if ANY linked ticket status == USED;
+    if (Any Ticket Already Used?) then ([Ticket Used])
+      :ROLLBACK Transaction;
+      |Flutter App|
+      :Display 409 Conflict\n(Cannot cancel booking with boarded tickets);
+      stop
+    else ([All Tickets ACTIVE])
+      :Transition parent Booking to CANCELLED;
+      :Invalidate ALL linked individual\nElectronicTickets to CANCELLED;
+      :Release all associated TripSeatInventory\nrows back to AVAILABLE;
+      |Backend|
+      :Calculate tiered refund percentage (OD-005):\n- >= 48h before departure -> 100%\n- 24h to 48h before departure -> 80%;
+      :Validate cumulative_refunds + refund_amount\n<= original paid_amount (BR-049);
+      |Database|
+      :Insert RefundTransaction (status = PENDING)\nlinked to original SUCCESSFUL PaymentTransaction;
+      :COMMIT Transaction;
+
+      |Backend|
+      if (Gateway API Refund Supported?) then ([Automated Chapa Refund])
+        :Submit refund request to Chapa Sandbox;
+        |Payment Provider|
+        :Process refund and return settlement confirmation;
+        |Backend|
+        :Verify refund completion;
+        |Database|
+        :Update RefundTransaction to COMPLETED;
+        :Update PaymentTransaction to\nREFUNDED (100%) or PARTIALLY_REFUNDED (80%);
+        :Append immutable AuditLog entry;
+      else ([Manual Admin Disbursement Fallback])
+        |Database|
+        :Queue PENDING refund in Admin\nReconciliation Dashboard (UC-40);
+        |Backend|
+        :Await Admin disbursement confirmation\nto mark COMPLETED and update payment state;
+      endif
+
+      fork
+        |Notification Service|
+        :Dispatch asynchronous bilingual cancellation\nand refund status notice (FCM + Email);
+      fork again
+        |Flutter App|
+        :Update booking & tickets to CANCELLED\nand display refund status/amount (ETB);
+      end fork
+      stop
+    endif
+  endif
+endif
+@enduml

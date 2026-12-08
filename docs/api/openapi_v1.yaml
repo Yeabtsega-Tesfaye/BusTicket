@@ -1,0 +1,4147 @@
+openapi: 3.0.3
+info:
+  title: "BusTicket Ethiopia REST API"
+  version: 1.0.0
+  description: "Authoritative OpenAPI 3.0.3 specification for BusTicket Ethiopia — Online Intercity Bus Ticketing and Management System (NestJS + TypeScript + PostgreSQL). Supports Flutter Android Passenger App (bilingual EN/AM, TalkBack-accessible), Operator Web Dashboard (PWA offline verification), Administrator Web Dashboard, and Chapa Sandbox Payment Gateway integration."
+  contact:
+    name: "BusTicket Ethiopia Engineering Team"
+servers:
+  - url: "https://api.busticketethiopia.edu.et/api/v1"
+    description: "Staging / Academic Pilot Deployment (HTTPS TLS 1.2+)"
+  - url: "http://localhost:3000/api/v1"
+    description: "Local NestJS Development Server"
+tags:
+  - name: "1. Authentication"
+    description: "Registration, verification, JWT login, refresh rotation, logout, password management"
+  - name: "2. Passenger Profiles"
+    description: "Passenger profile, language preference (EN/AM), and booking history"
+  - name: "3. Operator Management"
+    description: "Prospective operator onboarding and tenant-scoped company profile"
+  - name: "4. Staff Management"
+    description: "Operator staff lifecycle and trip verification assignments"
+  - name: "5. Bus Management"
+    description: "Fleet registration, operational status, and seating grid configuration"
+  - name: "6. Location Management"
+    description: "Standardized bilingual Ethiopian cities and terminals"
+  - name: "7. Route Management"
+    description: "Direct origin-to-destination operator routes (no intermediate stops)"
+  - name: "8. Trip Management"
+    description: "Trip scheduling, publishing, rescheduling, cancellation, and manifests"
+  - name: "9. Trip Search"
+    description: "Public and passenger direct-route trip discovery"
+  - name: "10. Seat Availability"
+    description: "Real-time trip seat inventory with visual grid and TalkBack metadata"
+  - name: "11. Temporary Seat Holds"
+    description: "Atomic 10-minute backend locks for 1-5 seats"
+  - name: "12. Multi-Passenger Bookings"
+    description: "Parent booking creation with 1-to-1 traveler-seat mapping"
+  - name: "13. Payments"
+    description: "Chapa Sandbox checkout initiation, retry, and verification status"
+  - name: "14. Payment Webhooks"
+    description: "Signed asynchronous Chapa callbacks with idempotent backend verification"
+  - name: "15. Electronic Tickets"
+    description: "Individual per-passenger signed QR e-tickets and offline mobile caching"
+  - name: "16. QR Verification"
+    description: "Online WebRTC camera QR scanning and manual Ticket ID fallback"
+  - name: "17. Offline Manifest Downloads"
+    description: "Privacy-minimized trip manifests and public verification key download"
+  - name: "18. Offline Synchronization"
+    description: "Idempotent offline log batch upload and conflict reconciliation"
+  - name: "19. Cancellation and Refunds"
+    description: "Full-booking passenger cancellation and tiered/operator refund settlement"
+  - name: "20. Notifications"
+    description: "Bilingual passenger notification inbox (FCM push + Email)"
+  - name: "21. Reporting"
+    description: "Transaction-backed operator and platform-wide reports with CSV/PDF export"
+  - name: "22. Administration"
+    description: "Platform governance, operator/passenger management, policies, monitoring"
+  - name: "23. Audit Logs"
+    description: "Append-only immutable audit trail queryable by System Administrators"
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "Short-lived JWT access token (TTL <= 15m) carrying authoritative sub, role, and operatorId claims."
+    ChapaWebhookSignature:
+      type: apiKey
+      in: header
+      name: x-chapa-signature
+      description: "HMAC-SHA256 signature computed over raw webhook payload using CHAPA_WEBHOOK_SECRET."
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+      description: "1-based page number."
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: "Number of items per page (max 100)."
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+      description: "Optional client-generated UUID to guarantee safe retries of state-changing requests."
+    AcceptLanguageHeader:
+      name: Accept-Language
+      in: header
+      required: false
+      schema:
+        type: string
+        enum:
+          - en
+          - am
+        default: en
+      description: "Preferred response localization language (English or Amharic)."
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - success
+        - error
+        - meta
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - statusCode
+          properties:
+            statusCode:
+              type: integer
+              example: 409
+            code:
+              type: string
+              example: SEATS_UNAVAILABLE
+            message:
+              type: string
+              example: "One or more selected seats are no longer available."
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                    example: seatLabels
+                  reason:
+                    type: string
+                    example: "Seat 2A is currently HELD."
+        meta:
+          type: object
+          required:
+            - timestampUtc
+            - path
+            - requestId
+          properties:
+            timestampUtc:
+              type: string
+              format: date-time
+            path:
+              type: string
+              example: /api/v1/trips/uuid/holds
+            requestId:
+              type: string
+              format: uuid
+    PaginationMeta:
+      type: object
+      required:
+        - page
+        - limit
+        - totalItems
+        - totalPages
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        totalItems:
+          type: integer
+          example: 84
+        totalPages:
+          type: integer
+          example: 5
+    UserRole:
+      type: string
+      enum:
+        - PASSENGER
+        - OPERATOR_MANAGER
+        - OPERATOR_STAFF
+        - SYSTEM_ADMIN
+    LanguageCode:
+      type: string
+      enum:
+        - en
+        - am
+    BookingStatus:
+      type: string
+      enum:
+        - PENDING_PAYMENT
+        - CONFIRMED
+        - EXPIRED
+        - CANCELLED
+        - COMPLETED
+    PaymentStatus:
+      type: string
+      enum:
+        - PENDING
+        - SUCCESSFUL
+        - FAILED
+        - RECONCILIATION_REQUIRED
+        - PARTIALLY_REFUNDED
+        - REFUNDED
+    TicketStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - USED
+        - CANCELLED
+        - EXPIRED
+    SeatState:
+      type: string
+      enum:
+        - AVAILABLE
+        - HELD
+        - BOOKED
+    TripStatus:
+      type: string
+      enum:
+        - DRAFT
+        - PUBLISHED
+        - DEPARTED
+        - COMPLETED
+        - CANCELLED
+    OperatorStatus:
+      type: string
+      enum:
+        - PENDING_APPROVAL
+        - APPROVED
+        - REJECTED
+        - SUSPENDED
+    RegisterPassengerRequest:
+      type: object
+      required:
+        - fullName
+        - email
+        - phone
+        - password
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 120
+          example: "Abebe Kebede"
+        email:
+          type: string
+          format: email
+          example: "abebe@example.com"
+        phone:
+          type: string
+          pattern: "^(\\+251|0)[79][0-9]{8}$"
+          example: "+251911223344"
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          format: password
+        preferredLanguage:
+          $ref: "#/components/schemas/LanguageCode"
+    VerifyAccountRequest:
+      type: object
+      required:
+        - identifier
+        - code
+      properties:
+        identifier:
+          type: string
+          example: "abebe@example.com"
+        code:
+          type: string
+          minLength: 6
+          maxLength: 6
+          example: "482910"
+    LoginRequest:
+      type: object
+      required:
+        - identifier
+        - password
+      properties:
+        identifier:
+          type: string
+          example: "abebe@example.com"
+        password:
+          type: string
+          format: password
+    AuthTokenResponse:
+      type: object
+      required:
+        - accessToken
+        - refreshToken
+        - expiresInSeconds
+        - user
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresInSeconds:
+          type: integer
+          example: 900
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            fullName:
+              type: string
+            role:
+              $ref: "#/components/schemas/UserRole"
+            operatorId:
+              type: string
+              format: uuid
+              nullable: true
+            preferredLanguage:
+              $ref: "#/components/schemas/LanguageCode"
+    RefreshTokenRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+    ForgotPasswordRequest:
+      type: object
+      required:
+        - identifier
+      properties:
+        identifier:
+          type: string
+          example: "abebe@example.com"
+    ResetPasswordRequest:
+      type: object
+      required:
+        - identifier
+        - token
+        - newPassword
+      properties:
+        identifier:
+          type: string
+        token:
+          type: string
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 72
+          format: password
+    ChangePasswordRequest:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          format: password
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 72
+          format: password
+    PassengerProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        preferredLanguage:
+          $ref: "#/components/schemas/LanguageCode"
+        pushEnabled:
+          type: boolean
+        emailNotificationsEnabled:
+          type: boolean
+    UpdatePassengerProfileRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 120
+        phone:
+          type: string
+          pattern: "^(\\+251|0)[79][0-9]{8}$"
+        preferredLanguage:
+          $ref: "#/components/schemas/LanguageCode"
+        pushEnabled:
+          type: boolean
+        emailNotificationsEnabled:
+          type: boolean
+        fcmDeviceToken:
+          type: string
+    RegisterOperatorRequest:
+      type: object
+      required:
+        - legalName
+        - licenseNumber
+        - contactEmail
+        - contactPhone
+        - managerFullName
+        - managerEmail
+        - managerPassword
+      properties:
+        legalName:
+          type: string
+          example: "Selam Bus Line Share Company"
+        licenseNumber:
+          type: string
+          example: ET-MOT-2026-0142
+        contactEmail:
+          type: string
+          format: email
+        contactPhone:
+          type: string
+          pattern: "^(\\+251|0)[179][0-9]{8}$"
+        headquartersAddress:
+          type: string
+        managerFullName:
+          type: string
+        managerEmail:
+          type: string
+          format: email
+        managerPassword:
+          type: string
+          minLength: 8
+          format: password
+    OperatorProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        legalName:
+          type: string
+        licenseNumber:
+          type: string
+        contactEmail:
+          type: string
+          format: email
+        contactPhone:
+          type: string
+        headquartersAddress:
+          type: string
+        status:
+          $ref: "#/components/schemas/OperatorStatus"
+        createdAtUtc:
+          type: string
+          format: date-time
+    UpdateOperatorProfileRequest:
+      type: object
+      properties:
+        contactEmail:
+          type: string
+          format: email
+        contactPhone:
+          type: string
+        headquartersAddress:
+          type: string
+    CreateStaffRequest:
+      type: object
+      required:
+        - fullName
+        - email
+        - phone
+        - password
+      properties:
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          pattern: "^(\\+251|0)[79][0-9]{8}$"
+        password:
+          type: string
+          minLength: 8
+          format: password
+    UpdateStaffRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+        phone:
+          type: string
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+    StaffAccount:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        operatorId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+    BusRequest:
+      type: object
+      required:
+        - plateNumber
+        - model
+        - busClass
+        - seatCapacity
+      properties:
+        plateNumber:
+          type: string
+          example: ET-3-A48291
+        model:
+          type: string
+          example: "Yutong ZK6122H9"
+        busClass:
+          type: string
+          enum:
+            - STANDARD
+            - VIP
+            - EXECUTIVE
+        seatCapacity:
+          type: integer
+          minimum: 10
+          maximum: 80
+    UpdateBusRequest:
+      type: object
+      properties:
+        model:
+          type: string
+        busClass:
+          type: string
+          enum:
+            - STANDARD
+            - VIP
+            - EXECUTIVE
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - MAINTENANCE
+            - INACTIVE
+    Bus:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        operatorId:
+          type: string
+          format: uuid
+        plateNumber:
+          type: string
+        model:
+          type: string
+        busClass:
+          type: string
+        seatCapacity:
+          type: integer
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - MAINTENANCE
+            - INACTIVE
+        seatLayoutConfigured:
+          type: boolean
+    SeatTemplateCell:
+      type: object
+      required:
+        - rowNumber
+        - columnNumber
+        - cellType
+      properties:
+        rowNumber:
+          type: integer
+          minimum: 1
+        columnNumber:
+          type: integer
+          minimum: 1
+          maximum: 6
+        cellType:
+          type: string
+          enum:
+            - SEAT
+            - AISLE
+            - DRIVER
+            - DOOR
+            - EMPTY
+        seatLabel:
+          type: string
+          nullable: true
+          example: 2A
+        positionType:
+          type: string
+          enum:
+            - WINDOW
+            - AISLE
+            - MIDDLE
+          nullable: true
+    SeatLayoutRequest:
+      type: object
+      required:
+        - rows
+        - columns
+        - cells
+      properties:
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 25
+        columns:
+          type: integer
+          minimum: 3
+          maximum: 6
+        cells:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/SeatTemplateCell"
+    Location:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        nameEn:
+          type: string
+          example: "Addis Ababa"
+        nameAm:
+          type: string
+          example: "አዲስ አበባ"
+        region:
+          type: string
+          example: "Addis Ababa"
+        terminalNameEn:
+          type: string
+          example: "Lamberet Bus Terminal"
+        terminalNameAm:
+          type: string
+          example: "ላምበረት መናኸሪያ"
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+    CreateLocationRequest:
+      type: object
+      required:
+        - nameEn
+        - nameAm
+        - region
+        - terminalNameEn
+        - terminalNameAm
+      properties:
+        nameEn:
+          type: string
+        nameAm:
+          type: string
+        region:
+          type: string
+        terminalNameEn:
+          type: string
+        terminalNameAm:
+          type: string
+    UpdateLocationRequest:
+      type: object
+      properties:
+        nameEn:
+          type: string
+        nameAm:
+          type: string
+        region:
+          type: string
+        terminalNameEn:
+          type: string
+        terminalNameAm:
+          type: string
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+    CreateDirectRouteRequest:
+      type: object
+      required:
+        - originLocationId
+        - destinationLocationId
+        - estimatedDurationMinutes
+        - distanceKm
+      properties:
+        originLocationId:
+          type: string
+          format: uuid
+        destinationLocationId:
+          type: string
+          format: uuid
+        estimatedDurationMinutes:
+          type: integer
+          minimum: 30
+        distanceKm:
+          type: number
+          minimum: 10
+    UpdateDirectRouteRequest:
+      type: object
+      properties:
+        estimatedDurationMinutes:
+          type: integer
+          minimum: 30
+        distanceKm:
+          type: number
+          minimum: 10
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+    DirectRoute:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        operatorId:
+          type: string
+          format: uuid
+        origin:
+          $ref: "#/components/schemas/Location"
+        destination:
+          $ref: "#/components/schemas/Location"
+        estimatedDurationMinutes:
+          type: integer
+        distanceKm:
+          type: number
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+    CreateTripRequest:
+      type: object
+      required:
+        - routeId
+        - busId
+        - departureTimeUtc
+        - estimatedArrivalTimeUtc
+        - fareEtb
+      properties:
+        routeId:
+          type: string
+          format: uuid
+        busId:
+          type: string
+          format: uuid
+        departureTimeUtc:
+          type: string
+          format: date-time
+        estimatedArrivalTimeUtc:
+          type: string
+          format: date-time
+        fareEtb:
+          type: number
+          exclusiveMinimum: 0
+          example: 1250.0
+        publishImmediately:
+          type: boolean
+          default: false
+    UpdateTripRequest:
+      type: object
+      properties:
+        busId:
+          type: string
+          format: uuid
+        departureTimeUtc:
+          type: string
+          format: date-time
+        estimatedArrivalTimeUtc:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          maxLength: 300
+    CancelTripRequest:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+    TripSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        operatorId:
+          type: string
+          format: uuid
+        operatorName:
+          type: string
+        busClass:
+          type: string
+        origin:
+          $ref: "#/components/schemas/Location"
+        destination:
+          $ref: "#/components/schemas/Location"
+        departureTimeUtc:
+          type: string
+          format: date-time
+        departureTimeEat:
+          type: string
+          example: "2026-12-15T06:00:00+03:00"
+        estimatedArrivalTimeUtc:
+          type: string
+          format: date-time
+        fareEtb:
+          type: number
+          example: 1250.0
+        currency:
+          type: string
+          enum:
+            - ETB
+        totalSeats:
+          type: integer
+        availableSeats:
+          type: integer
+        status:
+          $ref: "#/components/schemas/TripStatus"
+    TripSeatAvailabilityResponse:
+      type: object
+      properties:
+        tripId:
+          type: string
+          format: uuid
+        fareEtb:
+          type: number
+        maxSeatsPerBooking:
+          type: integer
+          example: 5
+        rows:
+          type: integer
+        columns:
+          type: integer
+        seats:
+          type: array
+          items:
+            type: object
+            properties:
+              seatLabel:
+                type: string
+                example: 2A
+              rowNumber:
+                type: integer
+              columnNumber:
+                type: integer
+              cellType:
+                type: string
+                enum:
+                  - SEAT
+                  - AISLE
+                  - DRIVER
+                  - DOOR
+                  - EMPTY
+              positionType:
+                type: string
+                enum:
+                  - WINDOW
+                  - AISLE
+                  - MIDDLE
+                nullable: true
+              state:
+                $ref: "#/components/schemas/SeatState"
+              accessibilityLabelEn:
+                type: string
+                example: "Row 2, Seat 2A, Window, Available"
+              accessibilityLabelAm:
+                type: string
+                example: "ረድፍ 2፣ ወንበር 2A፣ መስኮት፣ ክፍት"
+    CreateSeatHoldRequest:
+      type: object
+      required:
+        - seatLabels
+      properties:
+        seatLabels:
+          type: array
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          items:
+            type: string
+            example: 2A
+    SeatHoldResponse:
+      type: object
+      properties:
+        holdId:
+          type: string
+          format: uuid
+        tripId:
+          type: string
+          format: uuid
+        seatLabels:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum:
+            - ACTIVE
+            - CONSUMED
+            - EXPIRED
+            - RELEASED
+        expiresAtUtc:
+          type: string
+          format: date-time
+        remainingSeconds:
+          type: integer
+          example: 598
+    TravelerInput:
+      type: object
+      required:
+        - seatLabel
+        - fullName
+        - phone
+      properties:
+        seatLabel:
+          type: string
+          example: 2A
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 120
+        phone:
+          type: string
+          pattern: "^(\\+251|0)[79][0-9]{8}$"
+        idReference:
+          type: string
+          maxLength: 64
+          nullable: true
+    CreateBookingRequest:
+      type: object
+      required:
+        - holdId
+        - travelers
+      properties:
+        holdId:
+          type: string
+          format: uuid
+        travelers:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/TravelerInput"
+    BookingDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingReference:
+          type: string
+          example: BTE-261208-9F4A
+        trip:
+          $ref: "#/components/schemas/TripSummary"
+        bookingStatus:
+          $ref: "#/components/schemas/BookingStatus"
+        latestPaymentStatus:
+          $ref: "#/components/schemas/PaymentStatus"
+          nullable: true
+        unitFareEtb:
+          type: number
+        seatCount:
+          type: integer
+        totalAmountEtb:
+          type: number
+        currency:
+          type: string
+          enum:
+            - ETB
+        holdExpiresAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+        travelers:
+          type: array
+          items:
+            type: object
+            properties:
+              seatLabel:
+                type: string
+              fullName:
+                type: string
+              phone:
+                type: string
+              ticketId:
+                type: string
+                nullable: true
+              ticketStatus:
+                $ref: "#/components/schemas/TicketStatus"
+                nullable: true
+        createdAtUtc:
+          type: string
+          format: date-time
+    InitiatePaymentRequest:
+      type: object
+      required:
+        - bookingId
+      properties:
+        bookingId:
+          type: string
+          format: uuid
+        returnUrl:
+          type: string
+          format: uri
+    InitiatePaymentResponse:
+      type: object
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        txRef:
+          type: string
+          example: BTE-TX-7f8a92c1
+        amountEtb:
+          type: number
+        currency:
+          type: string
+          enum:
+            - ETB
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        checkoutUrl:
+          type: string
+          format: uri
+    PaymentStatusResponse:
+      type: object
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        txRef:
+          type: string
+        bookingId:
+          type: string
+          format: uuid
+        paymentStatus:
+          $ref: "#/components/schemas/PaymentStatus"
+        bookingStatus:
+          $ref: "#/components/schemas/BookingStatus"
+        amountEtb:
+          type: number
+        currency:
+          type: string
+          enum:
+            - ETB
+        verifiedAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+    ChapaWebhookPayload:
+      type: object
+      required:
+        - tx_ref
+        - status
+      properties:
+        event:
+          type: string
+          example: charge.success
+        tx_ref:
+          type: string
+        reference:
+          type: string
+        status:
+          type: string
+          example: success
+        amount:
+          type: string
+          example: "2500.00"
+        currency:
+          type: string
+          example: ETB
+    ElectronicTicket:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        ticketId:
+          type: string
+          example: TKT-2612-8A4C91
+        bookingReference:
+          type: string
+        tripId:
+          type: string
+          format: uuid
+        operatorName:
+          type: string
+        originEn:
+          type: string
+        originAm:
+          type: string
+        destinationEn:
+          type: string
+        destinationAm:
+          type: string
+        departureTimeUtc:
+          type: string
+          format: date-time
+        departureTimeEat:
+          type: string
+        travelerName:
+          type: string
+        seatLabel:
+          type: string
+        status:
+          $ref: "#/components/schemas/TicketStatus"
+        signedQrPayload:
+          type: string
+          description: "Compact Ed25519-signed payload rendered as QR code."
+        issuedAtUtc:
+          type: string
+          format: date-time
+        usedAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+    VerifyTicketRequest:
+      type: object
+      description: "Provide either signed qrPayload (camera scan) OR ticketId (manual fallback)."
+      properties:
+        qrPayload:
+          type: string
+        ticketId:
+          type: string
+          example: TKT-2612-8A4C91
+    VerifyTicketResponse:
+      type: object
+      required:
+        - valid
+        - code
+      properties:
+        valid:
+          type: boolean
+        code:
+          type: string
+          enum:
+            - VALID
+            - ALREADY_USED
+            - CANCELLED
+            - EXPIRED
+            - WRONG_TRIP
+            - WRONG_OPERATOR
+            - INVALID_SIGNATURE
+            - NOT_FOUND
+        ticketId:
+          type: string
+          nullable: true
+        travelerName:
+          type: string
+          nullable: true
+        seatLabel:
+          type: string
+          nullable: true
+        verifiedAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+        originalUsedAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+    OfflineTripPackage:
+      type: object
+      properties:
+        tripId:
+          type: string
+          format: uuid
+        operatorId:
+          type: string
+          format: uuid
+        originEn:
+          type: string
+        destinationEn:
+          type: string
+        departureTimeUtc:
+          type: string
+          format: date-time
+        syncedAtUtc:
+          type: string
+          format: date-time
+        purgeAfterUtc:
+          type: string
+          format: date-time
+        publicKeyEd25519:
+          type: string
+          description: "Asymmetric verification public key only; private key never leaves backend."
+        tickets:
+          type: array
+          description: "Privacy-minimized boarding fields only (excludes passenger email, phone, and payment records per NFR-033)."
+          items:
+            type: object
+            required:
+              - ticketId
+              - travelerName
+              - seatLabel
+              - status
+            properties:
+              ticketId:
+                type: string
+              travelerName:
+                type: string
+              seatLabel:
+                type: string
+              status:
+                $ref: "#/components/schemas/TicketStatus"
+    OfflineSyncBatchRequest:
+      type: object
+      required:
+        - deviceId
+        - logs
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        logs:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            required:
+              - clientLogUuid
+              - tripId
+              - ticketId
+              - outcome
+              - scannedAtUtc
+            properties:
+              clientLogUuid:
+                type: string
+                format: uuid
+              tripId:
+                type: string
+                format: uuid
+              ticketId:
+                type: string
+              outcome:
+                type: string
+                enum:
+                  - VALID_OFFLINE
+                  - ALREADY_SCANNED_LOCALLY
+                  - CANCELLED_AT_SYNC
+                  - WRONG_TRIP
+                  - INVALID_SIGNATURE
+                  - UNSYNCHRONIZED_TICKET
+              scannedAtUtc:
+                type: string
+                format: date-time
+    OfflineSyncBatchResponse:
+      type: object
+      properties:
+        processedCount:
+          type: integer
+        conflictCount:
+          type: integer
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              clientLogUuid:
+                type: string
+                format: uuid
+              syncStatus:
+                type: string
+                enum:
+                  - SYNCED
+                  - DUPLICATE_CONFLICT
+                  - CANCELLED_CONFLICT
+                  - REJECTED
+              conflictId:
+                type: string
+                format: uuid
+                nullable: true
+    SyncConflictRecord:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        conflictType:
+          type: string
+          enum:
+            - DUPLICATE_CONFLICT
+            - CANCELLED_CONFLICT
+        status:
+          type: string
+          enum:
+            - OPEN
+            - RESOLVED
+        tripId:
+          type: string
+          format: uuid
+        ticketId:
+          type: string
+        travelerName:
+          type: string
+        seatLabel:
+          type: string
+        primaryScan:
+          type: object
+          additionalProperties: true
+        conflictingScan:
+          type: object
+          additionalProperties: true
+        resolutionOutcome:
+          type: string
+          nullable: true
+        resolutionNote:
+          type: string
+          nullable: true
+        resolvedAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+    ResolveConflictRequest:
+      type: object
+      required:
+        - resolutionOutcome
+        - resolutionNote
+      properties:
+        resolutionOutcome:
+          type: string
+          enum:
+            - ACCEPTED_OPERATIONAL_ERROR
+            - FLAGGED_UNAUTHORIZED_BOARDING
+            - CONFIRMED_CANCELLED_BOARDING
+        resolutionNote:
+          type: string
+          minLength: 5
+          maxLength: 1000
+    RefundRecord:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        paymentId:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        refundAmountEtb:
+          type: number
+        refundPercentage:
+          type: integer
+          enum:
+            - 80
+            - 100
+        reason:
+          type: string
+        status:
+          type: string
+          enum:
+            - PENDING
+            - COMPLETED
+            - FAILED
+        providerReference:
+          type: string
+          nullable: true
+        createdAtUtc:
+          type: string
+          format: date-time
+        completedAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+    CompleteManualRefundRequest:
+      type: object
+      required:
+        - disbursementReference
+      properties:
+        disbursementReference:
+          type: string
+          minLength: 3
+          maxLength: 120
+        note:
+          type: string
+          maxLength: 500
+    NotificationItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        language:
+          $ref: "#/components/schemas/LanguageCode"
+        readAtUtc:
+          type: string
+          format: date-time
+          nullable: true
+        createdAtUtc:
+          type: string
+          format: date-time
+    FinancialReportSummary:
+      type: object
+      properties:
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+        totalBookings:
+          type: integer
+        confirmedBookings:
+          type: integer
+        cancelledBookings:
+          type: integer
+        averageOccupancyPercent:
+          type: number
+        grossRevenueEtb:
+          type: number
+        completedRefundsEtb:
+          type: number
+        netRevenueEtb:
+          type: number
+    OperatorReviewRequest:
+      type: object
+      required:
+        - decision
+      properties:
+        decision:
+          type: string
+          enum:
+            - APPROVE
+            - REJECT
+        rejectionReason:
+          type: string
+          description: "Mandatory when decision is REJECT."
+    PlatformPolicies:
+      type: object
+      properties:
+        seatHoldDurationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 60
+          example: 10
+        maxPassengersPerBooking:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 5
+        bookingCutoffMinutes:
+          type: integer
+          minimum: 15
+          maximum: 360
+          example: 60
+        cancellationDeadlineHours:
+          type: integer
+          minimum: 1
+          maximum: 168
+          example: 24
+    AuditLogEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+          format: uuid
+          nullable: true
+        actorRole:
+          type: string
+        operatorId:
+          type: string
+          format: uuid
+          nullable: true
+        actionType:
+          type: string
+          example: OPERATOR_APPROVED
+        targetEntityType:
+          type: string
+          example: Operator
+        targetEntityId:
+          type: string
+        ipAddress:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+        timestampUtc:
+          type: string
+          format: date-time
+  responses:
+    BadRequest:
+      description: "Validation error or business rule precondition failed (HTTP 400)."
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: "Missing, expired, or invalid authentication token/signature (HTTP 401)."
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: "Authenticated user lacks required role or tenant ownership (HTTP 403)."
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: "Requested resource does not exist within authorized scope (HTTP 404)."
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: "Resource state conflict, duplicate entry, or concurrency collision (HTTP 409)."
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Gone:
+      description: "Seat hold expired or trip booking cutoff elapsed (HTTP 410)."
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: "Rate limit exceeded (HTTP 429)."
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+paths:
+  "/auth/register":
+    post:
+      tags:
+        - "1. Authentication"
+      operationId: registerPassenger
+      summary: "Register a new Passenger account (FR-001, FR-106)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/RegisterPassengerRequest"
+      responses:
+        "201":
+          description: "Passenger registered; verification required."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                    format: uuid
+                  verificationRequired:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  "/auth/verify":
+    post:
+      tags:
+        - "1. Authentication"
+      operationId: verifyPassengerAccount
+      summary: "Verify Passenger registration code (FR-001)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/VerifyAccountRequest"
+      responses:
+        "200":
+          description: "Account verified and activated."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  verified:
+                    type: boolean
+                  status:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  "/auth/login":
+    post:
+      tags:
+        - "1. Authentication"
+      operationId: loginUser
+      summary: "Authenticate user and issue JWT access + refresh tokens (FR-002, FR-006)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: "Authenticated successfully."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/AuthTokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  "/auth/refresh":
+    post:
+      tags:
+        - "1. Authentication"
+      operationId: refreshAccessToken
+      summary: "Rotate refresh token and issue new JWT access token (FR-002, FR-018)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/RefreshTokenRequest"
+      responses:
+        "200":
+          description: "Tokens rotated."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/AuthTokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/auth/logout":
+    post:
+      tags:
+        - "1. Authentication"
+      operationId: logoutUser
+      summary: "Revoke active refresh token on backend (FR-003)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/RefreshTokenRequest"
+      responses:
+        "204":
+          description: "Logged out; refresh token revoked."
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  "/auth/password/forgot":
+    post:
+      tags:
+        - "1. Authentication"
+      operationId: forgotPassword
+      summary: "Initiate single-use time-limited password recovery (FR-004)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordRequest"
+      responses:
+        "202":
+          description: "Recovery instructions dispatched if account exists."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  accepted:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  "/auth/password/reset":
+    post:
+      tags:
+        - "1. Authentication"
+      operationId: resetPassword
+      summary: "Complete password reset using recovery token (FR-004)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+      responses:
+        "200":
+          description: "Password reset successfully."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  reset:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  "/auth/password/change":
+    patch:
+      tags:
+        - "1. Authentication"
+      operationId: changePassword
+      summary: "Change password for authenticated user (FR-005)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "200":
+          description: "Password updated."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  updated:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  "/passengers/me":
+    get:
+      tags:
+        - "2. Passenger Profiles"
+      operationId: getMyPassengerProfile
+      summary: "Retrieve authenticated passenger profile and language preference (FR-007, FR-106)"
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "Passenger profile."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/PassengerProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      tags:
+        - "2. Passenger Profiles"
+      operationId: updateMyPassengerProfile
+      summary: "Update passenger profile, language (en/am), notification prefs, or FCM token (FR-007, FR-088, FR-106)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UpdatePassengerProfileRequest"
+      responses:
+        "200":
+          description: "Updated passenger profile."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/PassengerProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/passengers/me/bookings":
+    get:
+      tags:
+        - "2. Passenger Profiles"
+      operationId: listMyBookingHistory
+      summary: "List authenticated passenger booking history filtered by status (FR-008, FR-052)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/BookingStatus"
+      responses:
+        "200":
+          description: "Paginated booking history."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BookingDetail"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/operators/register":
+    post:
+      tags:
+        - "3. Operator Management"
+      operationId: registerOperatorApplication
+      summary: "Submit prospective bus operator registration request (FR-010)"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/RegisterOperatorRequest"
+      responses:
+        "201":
+          description: "Operator application submitted in PENDING_APPROVAL state."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/OperatorProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  "/operator/profile":
+    get:
+      tags:
+        - "3. Operator Management"
+      operationId: getOwnOperatorProfile
+      summary: "View own operator profile scoped by JWT operatorId (FR-012, FR-014)"
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "Operator company profile."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/OperatorProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      tags:
+        - "3. Operator Management"
+      operationId: updateOwnOperatorProfile
+      summary: "Update own operator contact details and metadata (FR-012, FR-014)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UpdateOperatorProfileRequest"
+      responses:
+        "200":
+          description: "Updated operator profile."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/OperatorProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/operator/staff":
+    post:
+      tags:
+        - "4. Staff Management"
+      operationId: createOperatorStaff
+      summary: "Create Operator Staff account bound to manager's operatorId (FR-015)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CreateStaffRequest"
+      responses:
+        "201":
+          description: "Staff account created."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/StaffAccount"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags:
+        - "4. Staff Management"
+      operationId: listOperatorStaff
+      summary: "List Operator Staff accounts belonging to own operator (FR-016)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - INACTIVE
+      responses:
+        "200":
+          description: "Paginated staff list."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StaffAccount"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/operator/staff/{staffId}":
+    patch:
+      tags:
+        - "4. Staff Management"
+      operationId: updateOperatorStaff
+      summary: "Update or deactivate/reactivate Operator Staff; deactivation revokes tokens (FR-016, FR-018)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: staffId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Target Operator Staff UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UpdateStaffRequest"
+      responses:
+        "200":
+          description: "Updated staff account."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/StaffAccount"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/operator/trips/{tripId}/staff-assignments":
+    post:
+      tags:
+        - "4. Staff Management"
+      operationId: assignStaffToTrip
+      summary: "Assign an active Operator Staff member to a scheduled trip (FR-017)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned Trip UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - staffId
+              properties:
+                staffId:
+                  type: string
+                  format: uuid
+      responses:
+        "201":
+          description: "Staff assigned to trip."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  tripId:
+                    type: string
+                    format: uuid
+                  staffId:
+                    type: string
+                    format: uuid
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/operator/trips/{tripId}/staff-assignments/{staffId}":
+    delete:
+      tags:
+        - "4. Staff Management"
+      operationId: unassignStaffFromTrip
+      summary: "Unassign Operator Staff from a scheduled trip (FR-017)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Trip UUID."
+        - name: staffId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Staff UUID."
+      responses:
+        "204":
+          description: "Staff assignment removed."
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/operator/buses":
+    post:
+      tags:
+        - "5. Bus Management"
+      operationId: registerBus
+      summary: "Register a bus under own operator with unique plate number (FR-019)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/BusRequest"
+      responses:
+        "201":
+          description: "Bus registered."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Bus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags:
+        - "5. Bus Management"
+      operationId: listOperatorBuses
+      summary: "List and filter buses belonging to own operator (FR-022)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - MAINTENANCE
+              - INACTIVE
+      responses:
+        "200":
+          description: "Paginated operator buses."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Bus"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/operator/buses/{busId}":
+    patch:
+      tags:
+        - "5. Bus Management"
+      operationId: updateBus
+      summary: "Update bus metadata or status; blocks deactivation if assigned to active booked trips (FR-020, FR-021)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: busId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned Bus UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UpdateBusRequest"
+      responses:
+        "200":
+          description: "Bus updated."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Bus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/operator/buses/{busId}/seat-layout":
+    put:
+      tags:
+        - "5. Bus Management"
+      operationId: configureBusSeatLayout
+      summary: "Configure bus seating grid with unique seat labels; blocked during active booked trips (FR-040, FR-041)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: busId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned Bus UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/SeatLayoutRequest"
+      responses:
+        "200":
+          description: "Seat layout saved."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/SeatLayoutRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags:
+        - "5. Bus Management"
+      operationId: getBusSeatLayout
+      summary: "Retrieve configured seating layout for an operator bus (FR-040)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: busId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned Bus UUID."
+      responses:
+        "200":
+          description: "Bus seating layout."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/SeatLayoutRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/locations":
+    get:
+      tags:
+        - "6. Location Management"
+      operationId: listActiveLocations
+      summary: "List standardized active bilingual Ethiopian locations (FR-025, FR-107)"
+      parameters:
+        - $ref: "#/components/parameters/AcceptLanguageHeader"
+        - name: search
+          in: query
+          schema:
+            type: string
+          description: "Optional prefix match in English or Amharic."
+      responses:
+        "200":
+          description: "Active locations."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Location"
+  "/admin/locations":
+    post:
+      tags:
+        - "6. Location Management"
+      operationId: createStandardizedLocation
+      summary: "Admin creates standardized bilingual Ethiopian city/terminal (FR-023, FR-107)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CreateLocationRequest"
+      responses:
+        "201":
+          description: "Location created."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Location"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/admin/locations/{locationId}":
+    patch:
+      tags:
+        - "6. Location Management"
+      operationId: updateStandardizedLocation
+      summary: "Admin updates or deactivates a standardized location (FR-023, FR-024, FR-107)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: locationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Location UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UpdateLocationRequest"
+      responses:
+        "200":
+          description: "Location updated."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Location"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/operator/routes":
+    post:
+      tags:
+        - "7. Route Management"
+      operationId: createDirectRoute
+      summary: "Create direct origin-to-destination route (origin != destination, no intermediate stops) (FR-026, FR-027)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CreateDirectRouteRequest"
+      responses:
+        "201":
+          description: "Direct route created."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/DirectRoute"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags:
+        - "7. Route Management"
+      operationId: listOperatorDirectRoutes
+      summary: "List direct routes belonging to own operator (FR-028)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - INACTIVE
+      responses:
+        "200":
+          description: "Paginated direct routes."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DirectRoute"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/operator/routes/{routeId}":
+    patch:
+      tags:
+        - "7. Route Management"
+      operationId: updateDirectRoute
+      summary: "Update non-breaking metadata or deactivate route; blocked if active booked future trip exists (FR-028, FR-029)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned DirectRoute UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UpdateDirectRouteRequest"
+      responses:
+        "200":
+          description: "Direct route updated."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/DirectRoute"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/operator/trips":
+    post:
+      tags:
+        - "8. Trip Management"
+      operationId: createOperatorTrip
+      summary: "Create scheduled trip (DRAFT/PUBLISHED), enforce bus non-overlap, initialize seat inventory (FR-030, FR-031, FR-042)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CreateTripRequest"
+      responses:
+        "201":
+          description: "Trip created."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/TripSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags:
+        - "8. Trip Management"
+      operationId: listOperatorTrips
+      summary: "List and filter scheduled trips belonging to own operator (FR-014, FR-030)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/TripStatus"
+        - name: fromDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: toDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: "Paginated operator trips."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TripSummary"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/operator/trips/{tripId}/publish":
+    patch:
+      tags:
+        - "8. Trip Management"
+      operationId: publishDraftTrip
+      summary: "Publish validated DRAFT trip for passenger search (FR-032)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned Trip UUID."
+      responses:
+        "200":
+          description: "Trip published."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/TripSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/operator/trips/{tripId}":
+    patch:
+      tags:
+        - "8. Trip Management"
+      operationId: rescheduleOrSwapBusOnTrip
+      summary: "Reschedule trip or swap compatible bus and notify confirmed passengers (FR-033, FR-087)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned Trip UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UpdateTripRequest"
+      responses:
+        "200":
+          description: "Trip updated and passenger notifications queued."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/TripSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/operator/trips/{tripId}/cancel":
+    post:
+      tags:
+        - "8. Trip Management"
+      operationId: cancelOperatorTrip
+      summary: "Cancel trip, invalidate bookings/tickets, queue 100% refunds, notify passengers, audit (FR-034, FR-085, FR-099)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned Trip UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CancelTripRequest"
+      responses:
+        "200":
+          description: "Trip cancelled and downstream refunds/notifications queued."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  tripId:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    example: CANCELLED
+                  cancelledBookingsCount:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/operator/trips/{tripId}/manifest":
+    get:
+      tags:
+        - "8. Trip Management"
+      operationId: getTripPassengerManifest
+      summary: "Retrieve real-time passenger manifest for operator trip (FR-035)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned Trip UUID."
+      responses:
+        "200":
+          description: "Trip passenger manifest."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  tripId:
+                    type: string
+                    format: uuid
+                  totalBooked:
+                    type: integer
+                  totalBoarded:
+                    type: integer
+                  passengers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        bookingReference:
+                          type: string
+                        ticketId:
+                          type: string
+                        travelerName:
+                          type: string
+                        seatLabel:
+                          type: string
+                        ticketStatus:
+                          $ref: "#/components/schemas/TicketStatus"
+                        verifiedAtUtc:
+                          type: string
+                          format: date-time
+                          nullable: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/trips/search":
+    get:
+      tags:
+        - "9. Trip Search"
+      operationId: searchDirectTrips
+      summary: "Search published direct trips before 1h cutoff with live seat availability (FR-036..FR-039)"
+      parameters:
+        - $ref: "#/components/parameters/AcceptLanguageHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: originId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: destinationId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: travelDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          description: "Travel date in EAT (YYYY-MM-DD)."
+        - name: operatorId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum:
+              - departureTime
+              - fareEtb
+            default: departureTime
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+            default: asc
+      responses:
+        "200":
+          description: "Matching direct trips (empty list if none match)."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TripSummary"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  "/trips/{tripId}/seats":
+    get:
+      tags:
+        - "10. Seat Availability"
+      operationId: getTripSeatAvailability
+      summary: "Retrieve live seat states and visual/TalkBack layout metadata (FR-042, FR-043, FR-103)"
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Published Trip UUID."
+        - $ref: "#/components/parameters/AcceptLanguageHeader"
+      responses:
+        "200":
+          description: "Live seat inventory."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/TripSeatAvailabilityResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+  "/trips/{tripId}/holds":
+    post:
+      tags:
+        - "11. Temporary Seat Holds"
+      operationId: createTemporarySeatHold
+      summary: "Atomically hold 1-5 available seats for 10 minutes (FR-044, FR-045, FR-046)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Published Trip UUID."
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CreateSeatHoldRequest"
+      responses:
+        "201":
+          description: "Seats atomically locked for 10 minutes."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/SeatHoldResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+  "/holds/{holdId}":
+    get:
+      tags:
+        - "11. Temporary Seat Holds"
+      operationId: getSeatHoldStatus
+      summary: "Check active seat hold countdown and status (FR-046, FR-047)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Seat Hold UUID."
+      responses:
+        "200":
+          description: "Current hold status."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/SeatHoldResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags:
+        - "11. Temporary Seat Holds"
+      operationId: releaseSeatHold
+      summary: "Manually release an unpaid seat hold back to AVAILABLE (FR-048)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Seat Hold UUID."
+      responses:
+        "204":
+          description: "Seat hold released."
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/bookings":
+    post:
+      tags:
+        - "12. Multi-Passenger Bookings"
+      operationId: createMultiPassengerBooking
+      summary: "Submit 1-to-1 traveler details and create PENDING_PAYMENT parent booking (FR-049..FR-051)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CreateBookingRequest"
+      responses:
+        "201":
+          description: "Parent booking created in PENDING_PAYMENT state."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+  "/bookings/{bookingId}":
+    get:
+      tags:
+        - "12. Multi-Passenger Bookings"
+      operationId: getBookingDetails
+      summary: "Retrieve full multi-passenger booking with decoupled booking and payment statuses (FR-052)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Booking UUID."
+      responses:
+        "200":
+          description: "Booking details."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/payments/initiate":
+    post:
+      tags:
+        - "13. Payments"
+      operationId: initiateChapaPayment
+      summary: "Create PENDING payment record and initialize Chapa Sandbox checkout; supports in-hold retry (FR-053..FR-056)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/InitiatePaymentRequest"
+      responses:
+        "201":
+          description: "Chapa checkout session created."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/InitiatePaymentResponse"
+        "502":
+          description: "Chapa Payment Gateway unreachable."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+  "/payments/{txRef}/status":
+    get:
+      tags:
+        - "13. Payments"
+      operationId: getPaymentVerificationStatus
+      summary: "Poll authoritative backend payment verification status (FR-058..FR-061)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: txRef
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "Unique internal merchant transaction reference."
+      responses:
+        "200":
+          description: "Payment and booking verification status."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/PaymentStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/webhooks/chapa":
+    post:
+      tags:
+        - "14. Payment Webhooks"
+      operationId: handleChapaWebhook
+      summary: "Receive signed Chapa webhook, verify server-to-server, confirm booking/tickets or flag reconciliation (FR-057..FR-062)"
+      security:
+        - ChapaWebhookSignature: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ChapaWebhookPayload"
+      responses:
+        "200":
+          description: "Webhook acknowledged idempotently."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  received:
+                    type: boolean
+                  idempotent:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  "/bookings/{bookingId}/tickets":
+    get:
+      tags:
+        - "15. Electronic Tickets"
+      operationId: getBookingElectronicTickets
+      summary: "Retrieve all individual signed QR electronic tickets for a confirmed booking (FR-062..FR-067, FR-104)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Confirmed Booking UUID."
+      responses:
+        "200":
+          description: "List of individual electronic tickets."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  bookingId:
+                    type: string
+                    format: uuid
+                  tickets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ElectronicTicket"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/tickets/{ticketId}":
+    get:
+      tags:
+        - "15. Electronic Tickets"
+      operationId: getSingleElectronicTicket
+      summary: "Retrieve single electronic ticket by unique ticket identifier (FR-063, FR-064, FR-104)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "Globally unique human-readable Ticket ID."
+      responses:
+        "200":
+          description: "Individual electronic ticket."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ElectronicTicket"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/verification/assigned-trips":
+    get:
+      tags:
+        - "16. QR Verification"
+      operationId: listAssignedVerificationTrips
+      summary: "List active trips assigned to authenticated Operator Staff (or all own operator trips for Manager) (FR-017, FR-070)"
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "Assigned trips for verification."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TripSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/verification/trips/{tripId}/verify":
+    post:
+      tags:
+        - "16. QR Verification"
+      operationId: verifyTicketOnline
+      summary: "Verify passenger QR code or manual Ticket ID online and mark ACTIVE ticket USED (FR-068..FR-073, FR-105)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Assigned Trip UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/VerifyTicketRequest"
+      responses:
+        "200":
+          description: "Ticket validated and marked USED."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/VerifyTicketResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/offline/trips/{tripId}/package":
+    get:
+      tags:
+        - "17. Offline Manifest Downloads"
+      operationId: downloadOfflineTripPackage
+      summary: "Download privacy-minimized assigned trip manifest and Ed25519 public key for offline PWA scanning (FR-074, FR-075, FR-078)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Assigned Trip UUID."
+      responses:
+        "200":
+          description: "Offline verification package."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/OfflineTripPackage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/offline/sync-logs":
+    post:
+      tags:
+        - "18. Offline Synchronization"
+      operationId: uploadOfflineVerificationBatch
+      summary: "Idempotently upload PENDING_SYNC offline verification logs and flag conflicts without overwrite (FR-076, FR-079..FR-081)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/OfflineSyncBatchRequest"
+      responses:
+        "200":
+          description: "Batch synchronization summary."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/OfflineSyncBatchResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/operator/sync-conflicts":
+    get:
+      tags:
+        - "18. Offline Synchronization"
+      operationId: listOperatorSyncConflicts
+      summary: "List DUPLICATE_CONFLICT and CANCELLED_CONFLICT records scoped to own operator (FR-082)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - OPEN
+              - RESOLVED
+      responses:
+        "200":
+          description: "Paginated synchronization conflicts."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SyncConflictRecord"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/operator/sync-conflicts/{conflictId}/resolve":
+    patch:
+      tags:
+        - "18. Offline Synchronization"
+      operationId: resolveOperatorSyncConflict
+      summary: "Close an offline verification conflict with resolution outcome, mandatory note, and audit log (FR-082, FR-099)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: conflictId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "SyncConflictRecord UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ResolveConflictRequest"
+      responses:
+        "200":
+          description: "Conflict resolved."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/SyncConflictRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/bookings/{bookingId}/cancel":
+    post:
+      tags:
+        - "19. Cancellation and Refunds"
+      operationId: cancelPassengerBooking
+      summary: "Full-booking cancellation before 24h deadline, invalidate tickets, release seats, initiate tiered refund (FR-083..FR-086)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Confirmed Booking UUID."
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 300
+      responses:
+        "200":
+          description: "Booking cancelled and refund initiated."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  bookingId:
+                    type: string
+                    format: uuid
+                  bookingStatus:
+                    type: string
+                    example: CANCELLED
+                  refund:
+                    $ref: "#/components/schemas/RefundRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/bookings/{bookingId}/refunds":
+    get:
+      tags:
+        - "19. Cancellation and Refunds"
+      operationId: getBookingRefunds
+      summary: "Retrieve refund records associated with a cancelled or reconciled booking (FR-085, FR-086)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Booking UUID."
+      responses:
+        "200":
+          description: "Refund records."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RefundRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/admin/refunds/{refundId}/complete":
+    post:
+      tags:
+        - "19. Cancellation and Refunds"
+      operationId: completeAdminRefund
+      summary: "Finalize PENDING/reconciliation refund via gateway retry or manual disbursement ref + audit log (FR-085, FR-086, FR-096, FR-099)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: refundId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "RefundTransaction UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CompleteManualRefundRequest"
+      responses:
+        "200":
+          description: "Refund finalized and parent payment updated."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/RefundRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/notifications":
+    get:
+      tags:
+        - "20. Notifications"
+      operationId: listMyNotifications
+      summary: "List authenticated user bilingual lifecycle notifications (FR-087, FR-090, FR-107)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: unreadOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: "Paginated notifications."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/NotificationItem"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  "/notifications/{notificationId}/read":
+    patch:
+      tags:
+        - "20. Notifications"
+      operationId: markNotificationRead
+      summary: "Mark notification item as read (FR-087)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Notification UUID."
+      responses:
+        "200":
+          description: "Notification marked read."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NotificationItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/operator/reports/summary":
+    get:
+      tags:
+        - "21. Reporting"
+      operationId: getOperatorReportSummary
+      summary: "Generate tenant-scoped booking, occupancy, and gross/refunded/net ETB revenue report (FR-091, FR-094)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: toDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: routeId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: tripId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Operator financial and operational summary."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/FinancialReportSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/operator/reports/export":
+    get:
+      tags:
+        - "21. Reporting"
+      operationId: exportOperatorReportOrManifest
+      summary: "Export operator summary report or trip passenger manifest as CSV or PDF (FR-035, FR-092)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: reportType
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - REVENUE_SUMMARY
+              - TRIP_MANIFEST
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - csv
+              - pdf
+        - name: fromDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: toDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: tripId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Downloadable CSV or PDF file stream."
+          content:
+            "text/csv":
+              schema:
+                type: string
+                format: binary
+            "application/pdf":
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/admin/reports/platform":
+    get:
+      tags:
+        - "21. Reporting"
+      operationId: getPlatformWideReport
+      summary: "Generate platform-wide aggregated bookings, volume, and refund metrics across operators (FR-093, FR-094)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fromDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: toDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: operatorId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Platform-wide financial report."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/FinancialReportSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/admin/dashboard/overview":
+    get:
+      tags:
+        - "22. Administration"
+      operationId: getAdminDashboardOverview
+      summary: "Platform KPI counts: pending approvals, active operators, daily trips, payment/sync alerts (FR-095)"
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "Platform overview metrics."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  pendingOperatorApprovals:
+                    type: integer
+                  activeOperators:
+                    type: integer
+                  todayPublishedTrips:
+                    type: integer
+                  reconciliationRequiredCount:
+                    type: integer
+                  openSyncConflictsCount:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/admin/operators":
+    get:
+      tags:
+        - "22. Administration"
+      operationId: listAdminOperators
+      summary: "List and filter all bus operators by lifecycle status (FR-011, FR-013)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/OperatorStatus"
+      responses:
+        "200":
+          description: "Paginated operators."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OperatorProfile"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/admin/operators/{operatorId}/review":
+    post:
+      tags:
+        - "22. Administration"
+      operationId: reviewOperatorRegistration
+      summary: "Approve or reject pending bus operator application with mandatory reason on reject + audit (FR-011, FR-099)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: operatorId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Pending Operator UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/OperatorReviewRequest"
+      responses:
+        "200":
+          description: "Operator review applied."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/OperatorProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/admin/operators/{operatorId}/status":
+    patch:
+      tags:
+        - "22. Administration"
+      operationId: updateOperatorOperationalStatus
+      summary: "Suspend or reactivate an approved bus operator + audit log (FR-013, FR-099)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: operatorId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - status
+                - reason
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - APPROVED
+                    - SUSPENDED
+                reason:
+                  type: string
+                  minLength: 5
+      responses:
+        "200":
+          description: "Operator status updated."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/OperatorProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/admin/passengers":
+    get:
+      tags:
+        - "22. Administration"
+      operationId: searchAdminPassengers
+      summary: "Search and view passenger accounts (FR-009)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: query
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - SUSPENDED
+      responses:
+        "200":
+          description: "Paginated passenger directory."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PassengerProfile"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/admin/passengers/{passengerId}/status":
+    patch:
+      tags:
+        - "22. Administration"
+      operationId: updatePassengerAccountStatus
+      summary: "Suspend or reactivate a Passenger account + audit log (FR-009, FR-099)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: passengerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Passenger UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              required:
+                - status
+                - reason
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - ACTIVE
+                    - SUSPENDED
+                reason:
+                  type: string
+                  minLength: 5
+      responses:
+        "200":
+          description: "Passenger status updated."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/PassengerProfile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  "/admin/transactions":
+    get:
+      tags:
+        - "22. Administration"
+      operationId: monitorCrossOperatorTransactions
+      summary: "Inspect cross-operator payment and refund records including RECONCILIATION_REQUIRED items (FR-096)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/PaymentStatus"
+        - name: operatorId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Paginated transaction monitor."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PaymentStatusResponse"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/admin/policies":
+    get:
+      tags:
+        - "22. Administration"
+      operationId: getPlatformPolicies
+      summary: "View current platform policy parameters (FR-097)"
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "Platform policies."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/PlatformPolicies"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      tags:
+        - "22. Administration"
+      operationId: updatePlatformPolicies
+      summary: "Update configurable platform policy parameters + immutable audit log (FR-097, FR-099)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/PlatformPolicies"
+      responses:
+        "200":
+          description: "Policies updated."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/PlatformPolicies"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  "/admin/users":
+    get:
+      tags:
+        - "22. Administration"
+      operationId: listSystemAdmins
+      summary: "List System Administrator accounts (FR-098)"
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "Administrator accounts."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StaffAccount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags:
+        - "22. Administration"
+      operationId: createSystemAdmin
+      summary: "Create new System Administrator account + audit log (FR-098, FR-099)"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CreateStaffRequest"
+      responses:
+        "201":
+          description: "Admin account created."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/StaffAccount"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/admin/users/{adminId}":
+    patch:
+      tags:
+        - "22. Administration"
+      operationId: updateSystemAdmin
+      summary: "Update or deactivate peer System Administrator (blocks self-deactivation of last active admin) (FR-098, FR-099)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: adminId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "System Administrator UUID."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UpdateStaffRequest"
+      responses:
+        "200":
+          description: "Admin account updated."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/StaffAccount"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  "/admin/audit-logs":
+    get:
+      tags:
+        - "23. Audit Logs"
+      operationId: queryImmutableAuditLogs
+      summary: "Search and filter append-only immutable audit logs; no edit/delete routes exist (FR-099..FR-102)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/LimitParam"
+        - name: fromDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: toDate
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: actorId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: operatorId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: actionType
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "Paginated immutable audit logs."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditLogEntry"
+                  pagination:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"

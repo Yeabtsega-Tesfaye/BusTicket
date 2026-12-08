@@ -1,0 +1,91 @@
+@startuml activity_03_multi_passenger_booking
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-03: Multi-Passenger Seat Hold and Booking Creation
+
+|Passenger|
+start
+:Select published trip;
+|Flutter App|
+:Request live trip seat inventory;
+|Backend|
+:Release stale expired holds on trip\nand fetch seat map;
+|Database|
+:Query TripSeatInventory states\n(AVAILABLE, HELD, BOOKED);
+|Flutter App|
+:Display interactive 2D seat layout\nor TalkBack linear semantic seat list;
+
+|Passenger|
+:Select 1 to 5 AVAILABLE seats\nand request temporary hold;
+|Backend|
+:Validate seat count (1..5), operator APPROVED,\nand booking cutoff (departure - 1h > now);
+if (Within Booking Cutoff & Valid Count?) then ([Cutoff Passed / Invalid Count])
+  |Flutter App|
+  :Display policy rejection error\n(Booking closed or max 5 seats exceeded);
+  stop
+else ([Valid Request])
+  |Database|
+  :BEGIN ACID Transaction\nSELECT requested seats FOR UPDATE;
+  :Check if ALL requested seats\nare currently AVAILABLE;
+  if (All Requested Seats Free?) then ([Seats Unavailable])
+    :ROLLBACK Transaction\n(Zero partial seats held);
+    |Flutter App|
+    :Display 409 Conflict with unavailable\nseat labels and refresh seat map;
+    stop
+  else ([Seats Available])
+    :Atomically set all requested seats to HELD\nwith hold_expires_at = now() + 10 min;
+    :COMMIT Transaction;
+    |Backend|
+    :Return hold_id and expires_at timestamp;
+    fork
+      |Flutter App|
+      :Start synchronized 10-min countdown timer\n(TalkBack alerts at 2m and 30s remaining);
+    fork again
+      |Passenger|
+      :Enter individual traveler details\n(full name, phone, optional ID)\nmapped 1-to-1 per held seat;
+    end fork
+    if (Passenger Cancels Before Submitting?) then ([Manual Hold Release])
+      |Backend|
+      :Validate hold ownership;
+      |Database|
+      :Release held seats back to AVAILABLE;
+      |Flutter App|
+      :Return to seat selection;
+      stop
+    else ([Submit Traveler Details])
+      |Backend|
+      :Verify hold ownership, active cutoff,\nand expiration timestamp;
+      if (Hold Still Active?) then ([Hold Expired])
+        |Database|
+        :Ensure seats released to AVAILABLE;
+        |Flutter App|
+        :Lock checkout and notify Passenger\nthat 10-minute seat hold expired;
+        stop
+      else ([Hold Active])
+        |Backend|
+        :Validate all traveler fields\n(required name/phone, 1-to-1 seat mapping);
+        if (Traveler Info Valid?) then ([Invalid Traveler Info])
+          |Flutter App|
+          :Highlight specific invalid seat form\nfields while hold timer continues;
+          stop
+        else ([Valid Traveler Info])
+          |Backend|
+          :Calculate total_fare = unit_fare x seat_count\nand generate unique booking_reference;
+          |Database|
+          :Create parent Booking (PENDING_PAYMENT)\nand link all BookingPassenger records;
+          |Flutter App|
+          :Display booking summary, total ETB,\nand remaining countdown timer;
+          :Proceed to Online Payment (AD-04);
+          stop
+        endif
+      endif
+    endif
+  endif
+endif
+@enduml

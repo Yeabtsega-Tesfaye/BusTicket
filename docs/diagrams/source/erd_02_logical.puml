@@ -1,0 +1,365 @@
+@startuml erd_02_logical
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+skinparam EntityBackgroundColor #F8FAFC
+skinparam EntityBorderColor #334155
+skinparam ArrowColor #334155
+
+title BusTicket Ethiopia — Logical Entity Relationship Diagram
+
+entity "operators" as operators {
+  * id : UUID <<PK>>
+  --
+  * legal_name : VARCHAR(150) <<UQ>>
+  * license_number : VARCHAR(80) <<UQ>>
+  * contact_email : VARCHAR(255)
+  * contact_phone : VARCHAR(20)
+  * status : operator_status
+  rejection_reason : TEXT
+  approved_by_admin_id : UUID <<FK>>
+  approved_at_utc : TIMESTAMPTZ
+  * created_at_utc : TIMESTAMPTZ
+}
+
+entity "users" as users {
+  * id : UUID <<PK>>
+  --
+  operator_id : UUID <<FK>>
+  * full_name : VARCHAR(120)
+  email : VARCHAR(255) <<UQ>>
+  phone_number : VARCHAR(20) <<UQ>>
+  * password_hash : TEXT
+  * role : user_role
+  * status : user_status
+  * preferred_language : language_code
+  * created_at_utc : TIMESTAMPTZ
+}
+
+entity "passenger_profiles" as passenger_profiles {
+  * user_id : UUID <<PK, FK>>
+  --
+  fcm_device_token : TEXT
+  * email_verified : BOOLEAN
+  * notify_via_push : BOOLEAN
+  * notify_via_email : BOOLEAN
+}
+
+entity "refresh_tokens" as refresh_tokens {
+  * id : UUID <<PK>>
+  --
+  * user_id : UUID <<FK>>
+  * token_hash : VARCHAR(255) <<UQ>>
+  * expires_at_utc : TIMESTAMPTZ
+  revoked_at_utc : TIMESTAMPTZ
+}
+
+entity "verification_tokens" as verification_tokens {
+  * id : UUID <<PK>>
+  --
+  * user_id : UUID <<FK>>
+  * purpose : token_purpose
+  * code_hash : VARCHAR(255)
+  * expires_at_utc : TIMESTAMPTZ
+  used_at_utc : TIMESTAMPTZ
+}
+
+entity "locations" as locations {
+  * id : UUID <<PK>>
+  --
+  * name_en : VARCHAR(120)
+  * name_am : VARCHAR(120)
+  * region : VARCHAR(100)
+  terminal_name : VARCHAR(150)
+  * is_active : BOOLEAN
+}
+
+entity "direct_routes" as direct_routes {
+  * id : UUID <<PK>>
+  --
+  * operator_id : UUID <<FK>>
+  * origin_location_id : UUID <<FK>>
+  * destination_location_id : UUID <<FK>>
+  * estimated_duration_min : INTEGER
+  distance_km : NUMERIC(7,2)
+  * is_active : BOOLEAN
+}
+
+entity "buses" as buses {
+  * id : UUID <<PK>>
+  --
+  * operator_id : UUID <<FK>>
+  * plate_number : VARCHAR(30) <<UQ>>
+  * model : VARCHAR(100)
+  * bus_class : VARCHAR(50)
+  * total_capacity : INTEGER
+  * status : bus_status
+}
+
+entity "bus_seat_templates" as bus_seat_templates {
+  * id : UUID <<PK>>
+  --
+  * bus_id : UUID <<FK>>
+  seat_label : VARCHAR(10)
+  * row_number : SMALLINT
+  * col_number : SMALLINT
+  * cell_type : seat_cell_type
+  * is_window : BOOLEAN
+}
+
+entity "trips" as trips {
+  * id : UUID <<PK>>
+  --
+  * operator_id : UUID <<FK>>
+  * route_id : UUID <<FK>>
+  * bus_id : UUID <<FK>>
+  * departure_time_utc : TIMESTAMPTZ
+  * estimated_arrival_time_utc : TIMESTAMPTZ
+  * base_fare_etb : NUMERIC(10,2)
+  * status : trip_status
+  cancellation_reason : TEXT
+}
+
+entity "staff_trip_assignments" as staff_trip_assignments {
+  * id : UUID <<PK>>
+  --
+  * trip_id : UUID <<FK>>
+  * staff_user_id : UUID <<FK>>
+  * operator_id : UUID <<FK>>
+  * assigned_by_manager_id : UUID <<FK>>
+  * is_active : BOOLEAN
+}
+
+entity "seat_holds" as seat_holds {
+  * id : UUID <<PK>>
+  --
+  * passenger_id : UUID <<FK>>
+  * trip_id : UUID <<FK>>
+  * seat_count : SMALLINT
+  * expires_at_utc : TIMESTAMPTZ
+  released_at_utc : TIMESTAMPTZ
+  * is_active : BOOLEAN
+}
+
+entity "trip_seat_inventory" as trip_seat_inventory {
+  * id : UUID <<PK>>
+  --
+  * trip_id : UUID <<FK>>
+  * seat_template_id : UUID <<FK>>
+  * seat_label : VARCHAR(10)
+  * status : seat_status
+  seat_hold_id : UUID <<FK>>
+  hold_expires_at_utc : TIMESTAMPTZ
+  * version : INTEGER
+}
+
+entity "bookings" as bookings {
+  * id : UUID <<PK>>
+  --
+  * booking_reference : VARCHAR(20) <<UQ>>
+  * passenger_id : UUID <<FK>>
+  * trip_id : UUID <<FK>>
+  * operator_id : UUID <<FK>>
+  seat_hold_id : UUID <<FK, UQ>>
+  * seat_count : SMALLINT
+  * unit_fare_etb : NUMERIC(10,2)
+  * total_amount_etb : NUMERIC(10,2)
+  * status : booking_status
+  * created_at_utc : TIMESTAMPTZ
+}
+
+entity "booking_passengers" as booking_passengers {
+  * id : UUID <<PK>>
+  --
+  * booking_id : UUID <<FK>>
+  * trip_id : UUID <<FK>>
+  * trip_seat_id : UUID <<FK>>
+  * seat_label : VARCHAR(10)
+  * traveler_full_name : VARCHAR(120)
+  * traveler_phone : VARCHAR(20)
+  id_reference : VARCHAR(60)
+  * is_active_allocation : BOOLEAN
+}
+
+entity "payment_transactions" as payment_transactions {
+  * id : UUID <<PK>>
+  --
+  * booking_id : UUID <<FK>>
+  * operator_id : UUID <<FK>>
+  * merchant_tx_ref : VARCHAR(64) <<UQ>>
+  gateway_tx_id : VARCHAR(100) <<UQ>>
+  * provider : VARCHAR(30)
+  * amount_etb : NUMERIC(10,2)
+  * currency : CHAR(3)
+  * status : payment_status
+  verified_at_utc : TIMESTAMPTZ
+}
+
+entity "refund_transactions" as refund_transactions {
+  * id : UUID <<PK>>
+  --
+  * payment_id : UUID <<FK>>
+  * booking_id : UUID <<FK>>
+  * operator_id : UUID <<FK>>
+  * amount_etb : NUMERIC(10,2)
+  * refund_percent : SMALLINT
+  * reason : TEXT
+  * status : refund_status
+  gateway_refund_ref : VARCHAR(100) <<UQ>>
+  processed_by_admin_id : UUID <<FK>>
+}
+
+entity "electronic_tickets" as electronic_tickets {
+  * id : UUID <<PK>>
+  --
+  * ticket_code : VARCHAR(24) <<UQ>>
+  * booking_id : UUID <<FK>>
+  * booking_passenger_id : UUID <<FK, UQ>>
+  * trip_id : UUID <<FK>>
+  * operator_id : UUID <<FK>>
+  * seat_label : VARCHAR(10)
+  * traveler_name : VARCHAR(120)
+  * qr_payload : TEXT
+  * qr_signature : TEXT
+  * status : ticket_status
+  used_at_utc : TIMESTAMPTZ
+}
+
+entity "offline_sync_packages" as offline_sync_packages {
+  * id : UUID <<PK>>
+  --
+  * trip_id : UUID <<FK>>
+  * operator_id : UUID <<FK>>
+  * staff_user_id : UUID <<FK>>
+  * ticket_count : INTEGER
+  * generated_at_utc : TIMESTAMPTZ
+  * purge_after_utc : TIMESTAMPTZ
+}
+
+entity "offline_verification_records" as offline_verification_records {
+  * log_uuid : UUID <<PK>>
+  --
+  ticket_id : UUID <<FK>>
+  * raw_ticket_code : VARCHAR(64)
+  * trip_id : UUID <<FK>>
+  * operator_id : UUID <<FK>>
+  * staff_user_id : UUID <<FK>>
+  * device_id : VARCHAR(100)
+  * local_outcome : VARCHAR(40)
+  * scanned_at_utc : TIMESTAMPTZ
+  * sync_status : offline_sync_status
+  synced_at_utc : TIMESTAMPTZ
+}
+
+entity "ticket_verification_logs" as ticket_verification_logs {
+  * id : UUID <<PK>>
+  --
+  ticket_id : UUID <<FK>>
+  * raw_ticket_code : VARCHAR(64)
+  * trip_id : UUID <<FK>>
+  * operator_id : UUID <<FK>>
+  * verifier_user_id : UUID <<FK>>
+  * mode : verification_mode
+  * outcome : VARCHAR(40)
+  device_id : VARCHAR(100)
+  offline_log_uuid : UUID <<FK, UQ>>
+  * scanned_at_utc : TIMESTAMPTZ
+  synced_at_utc : TIMESTAMPTZ
+}
+
+entity "sync_conflict_records" as sync_conflict_records {
+  * id : UUID <<PK>>
+  --
+  * operator_id : UUID <<FK>>
+  * ticket_id : UUID <<FK>>
+  * offline_log_uuid : UUID <<FK, UQ>>
+  primary_verification_log_id : UUID <<FK>>
+  * conflict_type : conflict_type
+  * conflicting_device_id : VARCHAR(100)
+  * conflicting_staff_id : UUID <<FK>>
+  * conflicting_scanned_at_utc : TIMESTAMPTZ
+  * is_resolved : BOOLEAN
+  resolution_outcome : VARCHAR(50)
+  resolution_note : TEXT
+  resolved_by_manager_id : UUID <<FK>>
+}
+
+entity "notification_records" as notification_records {
+  * id : UUID <<PK>>
+  --
+  * user_id : UUID <<FK>>
+  booking_id : UUID <<FK>>
+  * channel : notification_channel
+  * language : language_code
+  * event_type : VARCHAR(50)
+  * delivery_status : notification_status
+  * retry_count : SMALLINT
+}
+
+entity "platform_policy_configs" as platform_policy_configs {
+  * id : UUID <<PK>>
+  --
+  * seat_hold_minutes : SMALLINT
+  * max_passengers_per_booking : SMALLINT
+  * booking_cutoff_minutes : SMALLINT
+  * cancellation_deadline_hours : SMALLINT
+  * full_refund_hours : SMALLINT
+  * partial_refund_percent : SMALLINT
+  * is_active : BOOLEAN
+  * updated_by_admin_id : UUID <<FK>>
+}
+
+entity "audit_logs" as audit_logs {
+  * id : UUID <<PK>>
+  --
+  actor_id : UUID <<FK>>
+  actor_role : user_role
+  operator_id : UUID <<FK>>
+  * action_type : VARCHAR(60)
+  * target_entity_type : VARCHAR(60)
+  target_entity_id : UUID
+  ip_address : INET
+  change_metadata : JSONB
+  * created_at_utc : TIMESTAMPTZ
+}
+
+operators ||--o{ users
+users ||--o| passenger_profiles
+users ||--o{ refresh_tokens
+users ||--o{ verification_tokens
+operators ||--o{ direct_routes
+locations ||--o{ direct_routes : origin
+locations ||--o{ direct_routes : destination
+operators ||--o{ buses
+buses ||--|{ bus_seat_templates
+operators ||--o{ trips
+direct_routes ||--o{ trips
+buses ||--o{ trips
+trips ||--o{ staff_trip_assignments
+users ||--o{ staff_trip_assignments
+users ||--o{ seat_holds
+trips ||--o{ seat_holds
+trips ||--|{ trip_seat_inventory
+bus_seat_templates ||--o{ trip_seat_inventory
+seat_holds |o--o{ trip_seat_inventory
+users ||--o{ bookings
+trips ||--o{ bookings
+seat_holds |o--o| bookings
+bookings ||--|{ booking_passengers
+trip_seat_inventory ||--o{ booking_passengers
+bookings ||--o{ payment_transactions
+payment_transactions ||--o{ refund_transactions
+bookings ||--o{ refund_transactions
+booking_passengers ||--o| electronic_tickets
+bookings ||--o{ electronic_tickets
+trips ||--o{ offline_sync_packages
+electronic_tickets |o--o{ offline_verification_records
+electronic_tickets |o--o{ ticket_verification_logs
+offline_verification_records |o--o| ticket_verification_logs
+offline_verification_records ||--o| sync_conflict_records
+ticket_verification_logs |o--o{ sync_conflict_records
+users ||--o{ notification_records
+bookings |o--o{ notification_records
+users |o--o{ audit_logs
+users ||--o{ platform_policy_configs
+@enduml

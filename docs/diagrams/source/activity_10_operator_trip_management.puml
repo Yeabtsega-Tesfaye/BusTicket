@@ -1,0 +1,94 @@
+@startuml activity_10_operator_trip_management
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-10: Operator Fleet Setup, Trip Scheduling, and Operational Management
+
+|Operator Manager|
+start
+:Register Bus (unique plate, model, capacity);
+|Backend|
+:Validate operator_id ownership and unique plate;
+|Database|
+:Save ACTIVE bus under operator_id;
+
+|Operator Manager|
+:Configure bus seat layout\n(unique seat labels + grid coordinates);
+|Backend|
+:Validate unique labels and no active\nbooked-trip immutability conflict;
+|Database|
+:Persist BusSeatTemplate;
+
+|Operator Manager|
+:Create Direct Route\n(select active origin & destination);
+|Backend|
+:Validate origin != destination and\nno duplicate active direct route for operator;
+|Database|
+:Persist DirectRoute (No intermediate stops);
+
+|Operator Manager|
+:Create Scheduled Trip\n(route, ACTIVE bus, departure/arrival EAT, ETB fare);
+|Backend|
+:Validate departure > now, arrival > departure,\nfare > 0 ETB, and bus schedule non-overlap;
+if (Schedule & Bus Assignment Valid?) then ([Invalid / Bus Overlap])
+  |Operator Dashboard|
+  :Display 400/409 validation or overlap error;
+  stop
+else ([Valid Schedule])
+  |Database|
+  :Create Trip (DRAFT or PUBLISHED) and\ninitialize TripSeatInventory from BusSeatTemplate;
+  |Operator Manager|
+  :Publish Trip (becomes searchable\nuntil 1-hour booking cutoff);
+
+  :Manage Published Trip Operations;
+  if (Operational Action?) then ([View Manifest / Bookings])
+    |Database|
+    :Retrieve tenant-scoped live passenger manifest\n(travelers, seats, ticket & boarding statuses);
+    |Operator Dashboard|
+    :Display manifest with CSV/PDF export option;
+    stop
+  elseif (Action?) then ([Reschedule Trip / Swap Bus])
+    |Operator Manager|
+    :Submit updated departure/arrival time\nor replacement ACTIVE bus;
+    |Backend|
+    :Validate non-overlap and seat-map\ncompatibility with existing booked seats;
+    if (Update Valid & Compatible?) then ([Incompatible / Overlap])
+      |Operator Dashboard|
+      :Display 409 Conflict error;
+      stop
+    else ([Valid])
+      |Database|
+      :Update Trip schedule / bus assignment;
+      |Notification Service|
+      :Dispatch async bilingual schedule-change\nnotifications to all confirmed passengers;
+      stop
+    endif
+  else ([Cancel Trip])
+    |Operator Manager|
+    :Confirm Trip Cancellation with reason;
+    |Database|
+    :BEGIN ACID Transaction\nSet Trip = CANCELLED (block new bookings);
+    :Release active holds and cancel ALL\nCONFIRMED bookings & ACTIVE e-tickets;
+    :Create PENDING 100% RefundTransactions\nfor every confirmed booking (BR-025);
+    :COMMIT Transaction;
+    fork
+      |Payment Provider|
+      :Initiate 100% refunds via Chapa Sandbox\n(or queue Admin fallback per OD-005);
+    fork again
+      |Notification Service|
+      :Dispatch bulk async bilingual trip-cancellation\nnotifications (FCM + Email);
+    fork again
+      |Database|
+      :Append immutable trip-cancellation\nentry to AuditLog;
+    end fork
+    |Operator Dashboard|
+    :Confirm trip cancelled and refunds queued;
+    stop
+  endif
+endif
+@enduml

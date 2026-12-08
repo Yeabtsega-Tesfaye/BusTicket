@@ -1,0 +1,67 @@
+@startuml activity_07_offline_qr_verification
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-07: Offline Manifest Preparation and Local QR Verification
+
+|Operator Staff|
+start
+:Select assigned upcoming trip while online\nand request Offline Trip Package;
+|Backend|
+:Verify staff ACTIVE, trip assignment,\nand operator_id isolation;
+|Database|
+:Query trip metadata and minimized ticket manifest\n(ticket_id, status, traveler name, seat label\n— excluding emails, phones, payment data);
+|Backend|
+:Bundle manifest, sync_timestamp, and\nplatform asymmetric PUBLIC verification key;
+|Operator Dashboard|
+:Store package durably in IndexedDB\nand cache PWA scanner assets via Service Worker;
+:Display Offline Ready badge with sync timestamp;
+
+:Detect loss of internet connectivity\n[Internet Unavailable];
+|Operator Staff|
+:Open cached trip scanner and scan QR code\n(or enter ticket_id manually);
+|Operator Dashboard|
+:Verify QR payload cryptographic signature\nlocally using cached PUBLIC key;
+if (Signature & Trip Binding Valid?) then ([Invalid Signature / Wrong Trip])
+  :Persist rejected log in IndexedDB\n(PENDING_SYNC);
+  :Display INVALID (INVALID_SIGNATURE / WRONG_TRIP)\nand play rejection tone;
+  stop
+else ([Valid Signature & Trip])
+  :Look up ticket_id in IndexedDB\nsynchronized trip manifest;
+  if (Ticket Found in Synced Manifest?) then ([Unsynchronized Ticket])
+    :Persist rejected log in IndexedDB\n(UNSYNCHRONIZED_TICKET, PENDING_SYNC);
+    :Display INVALID — UNSYNCHRONIZED_TICKET\n(Advise online check if possible);
+    stop
+  else ([Ticket Found])
+    if (Synced Status == ACTIVE?) then ([Cancelled / Used at Sync])
+      :Persist rejected log in IndexedDB\n(CANCELLED_AT_SYNC / ALREADY_USED);
+      :Display INVALID — CANCELLED_AT_SYNC\nand play rejection tone;
+      stop
+    else ([Synced Status ACTIVE])
+      :Check local IndexedDB scan history\nfor this device;
+      if (Already Scanned on This Device?) then ([Duplicate Local Scan])
+        :Persist rejected attempt in IndexedDB\n(ALREADY_SCANNED_LOCALLY, PENDING_SYNC);
+        :Display INVALID — ALREADY_SCANNED_LOCALLY\nand play rejection tone;
+        stop
+      else ([First Scan on Device])
+        :Mark ticket locally scanned and persist\nlog in IndexedDB (log_uuid, device_id,\nstaff_id, utc_timestamp, VALID_OFFLINE,\nstatus = PENDING_SYNC);
+        :Increment persistent unsynced badge counter;
+        :Display VALID_OFFLINE (traveler name, seat)\nand play positive scan chime;
+        note right
+          Boundary (BR-063): Offline mode enforces
+          same-device duplicate protection only.
+          Disconnected devices cannot guarantee
+          global real-time duplicate prevention;
+          cross-device duplicates are detected in AD-08.
+        end note
+        stop
+      endif
+    endif
+  endif
+endif
+@enduml

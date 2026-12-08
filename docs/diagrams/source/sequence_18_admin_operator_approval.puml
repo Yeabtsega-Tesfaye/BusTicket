@@ -1,0 +1,78 @@
+@startuml sequence_18_admin_operator_approval
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-18: System Administrator Operator Registration Review and Approval
+
+actor "System\nAdministrator" as Admin
+participant "Admin Web\nDashboard" as AdminUI
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+database "PostgreSQL\nDatabase" as DB
+participant "Notification Service\n(Async Queue)" as Notif
+participant "Email Provider" as Email
+
+Admin -> AdminUI : Open Pending Operator Applications Queue
+activate AdminUI
+AdminUI -> API : GET /api/v1/admin/operators?status=PENDING_APPROVAL [Admin JWT]
+activate API
+API -> Auth : verifyJWT(Admin JWT) & requireRole(SYSTEM_ADMIN)
+activate Auth
+Auth --> API : {adminId}
+deactivate Auth
+API -> DB : SELECT id, legal_name, license_ref, contact_email,\nmanager_name, submitted_at FROM operators\nWHERE status = 'PENDING_APPROVAL'
+activate DB
+DB --> API : pendingOperators[]
+deactivate DB
+API --> AdminUI : 200 OK {pendingOperators[]}
+deactivate API
+AdminUI --> Admin : Display pending operator details\n(Admin verifies transport license offline — ASM-04)
+
+Admin -> AdminUI : Choose decision (Approve OR Reject with reason)
+AdminUI -> API : POST /api/v1/admin/operators/{operatorId}/review\n{decision: "APPROVE"|"REJECT", rejectionReason?} [Admin JWT]
+activate API
+API -> Auth : verifyJWT(Admin JWT) & requireRole(SYSTEM_ADMIN)
+activate Auth
+Auth --> API : {adminId}
+deactivate Auth
+
+alt decision == "REJECT" AND rejectionReason is Empty
+  API --> AdminUI : 400 Bad Request {code: "REJECTION_REASON_REQUIRED"}
+  AdminUI --> Admin : Prompt for mandatory rejection reason
+else Valid Review Decision
+  critical ACID Operator Review & Immutable Audit Transaction
+    API -> DB : BEGIN
+    activate DB
+    API -> DB : SELECT id, status, contact_email, initial_manager_id\nFROM operators WHERE id = $1 FOR UPDATE
+    DB --> API : operatorRow
+
+    alt Operator Status != PENDING_APPROVAL
+      API -> DB : ROLLBACK
+      API --> AdminUI : 409 Conflict {code: "ALREADY_REVIEWED"}
+    else decision == "APPROVE"
+      API -> DB : UPDATE operators SET status = 'APPROVED',\napproved_by = adminId, approved_at = NOW();\nUPDATE users SET status = 'ACTIVE'\nWHERE id = operatorRow.initial_manager_id;\nINSERT audit_logs (actor_id=adminId, role='SYSTEM_ADMIN',\noperator_id=operatorId, action='OPERATOR_APPROVED', ts=NOW())
+      API -> DB : COMMIT
+      DB --> API : approved
+      API ->> Notif : enqueueOperatorDecisionEmail(contact_email, APPROVED)
+      activate Notif
+      Notif ->> Email : sendOperatorApprovedEmail(contact_email)
+      deactivate Notif
+      API --> AdminUI : 200 OK {operatorId, status: "APPROVED"}
+    else decision == "REJECT"
+      API -> DB : UPDATE operators SET status = 'REJECTED',\nrejection_reason = $1, reviewed_by = adminId, reviewed_at = NOW();\nINSERT audit_logs (actor_id=adminId, role='SYSTEM_ADMIN',\noperator_id=operatorId, action='OPERATOR_REJECTED',\nmetadata={reason}, ts=NOW())
+      API -> DB : COMMIT
+      DB --> API : rejected
+      API ->> Notif : enqueueOperatorDecisionEmail(contact_email, REJECTED, reason)
+      activate Notif
+      Notif ->> Email : sendOperatorRejectedEmail(contact_email, reason)
+      deactivate Notif
+      API --> AdminUI : 200 OK {operatorId, status: "REJECTED"}
+    end
+    deactivate DB
+  end
+  AdminUI --> Admin : Show updated operator status & remove from queue
+end
+deactivate API
+deactivate AdminUI
+@enduml

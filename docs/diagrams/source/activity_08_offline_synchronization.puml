@@ -1,0 +1,80 @@
+@startuml activity_08_offline_synchronization
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-08: Offline Verification Synchronization and Conflict Reconciliation
+
+|Operator Dashboard|
+start
+:Detect restored connectivity [Internet Available]\n(or Staff triggers Sync Now);
+:Retrieve PENDING_SYNC records from IndexedDB;
+:Upload batch with client log_uuid per record;
+
+|Backend|
+:Authenticate staff session and verify\noperator_id tenant isolation;
+
+repeat
+  :Extract next verification record from batch;
+  |Database|
+  :Check if log_uuid already processed\n(Idempotency check);
+  |Backend|
+  if (Already Processed?) then ([Duplicate Upload])
+    :Return existing SYNCED status\n(No duplicate insert);
+  else ([New Record])
+    |Database|
+    :BEGIN ACID Transaction\nSELECT ElectronicTicket FOR UPDATE;
+    |Backend|
+    if (Record Outcome == VALID_OFFLINE?) then ([Rejected Offline Scan])
+      |Database|
+      :Append rejected scan to TicketVerificationLog\n(preserving offline UTC & sync timestamps);
+      :COMMIT Transaction;
+    else ([Valid Offline Scan])
+      if (Central Ticket State?) then ([Central Ticket ACTIVE])
+        |Database|
+        :Transition ticket ACTIVE -> USED;
+        :Insert TicketVerificationLog\n(mode=OFFLINE_SYNC, offline_ts, sync_ts);
+        :COMMIT Transaction;
+      elseif (Central State?) then ([Already USED by Another Device])
+        |Database|
+        :Preserve existing central USED record\n(Do NOT silently overwrite);
+        :Insert SyncConflictRecord\n(type = DUPLICATE_CONFLICT, both devices,\nstaff IDs, UTC timestamps — OD-008);
+        :COMMIT Transaction;
+      else ([Central Ticket CANCELLED])
+        |Database|
+        :Preserve central CANCELLED status\n(Authoritative per OD-008);
+        :Insert SyncConflictRecord\n(type = CANCELLED_CONFLICT,\noffline scan metadata);
+        :COMMIT Transaction;
+      endif
+    endif
+  endif
+repeat while (More Records in Batch?) is ([Yes])
+-> [Batch Complete];
+
+|Backend|
+:Return per-record synchronization results;
+
+fork
+  |Operator Dashboard|
+  :Mark acknowledged IndexedDB records SYNCED\nand decrement pending badge to 0;
+  :Schedule auto-purge of offline manifest\n24 hours post-departure (NFR-033);
+fork again
+  |Backend|
+  if (Any Conflicts Flagged?) then ([No Conflicts])
+    :Synchronization complete with zero conflicts;
+  else ([Conflicts Exist])
+    :Alert Operator Manager on Web Dashboard;
+    |Operator Manager|
+    :Open Conflict Reconciliation screen\n(scoped strictly to own operator_id);
+    :Inspect conflicting devices, staff IDs,\nand UTC timestamps (First-Timestamp-Wins);
+    :Select resolution outcome and enter\nmandatory resolution note;
+    |Database|
+    :Update SyncConflictRecord to RESOLVED\nand append immutable AuditLog entry;
+  endif
+end fork
+stop
+@enduml

@@ -1,0 +1,63 @@
+@startuml sequence_06_multi_passenger_booking_creation
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-06: Multi-Passenger Booking Creation
+
+actor "Passenger" as Passenger
+participant "Flutter Android\nApp" as Flutter
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+database "PostgreSQL\nDatabase" as DB
+
+Passenger -> Flutter : Enter individual traveler details\n(fullName, phone, optionalId) for each held seat
+activate Flutter
+Flutter -> API : POST /api/v1/bookings\n{holdId, travelers: [{seatLabel, fullName, phone, idNumber}...]} [JWT]
+activate API
+API -> Auth : verifyJWT(JWT) & requireRole(PASSENGER)
+activate Auth
+Auth --> API : {passengerId}
+deactivate Auth
+
+API -> API : Validate traveler DTOs\n(non-empty UTF-8 names, valid phones, unique seats)
+
+alt Invalid Traveler Input
+  API --> Flutter : 400 Bad Request {fieldErrors[]}
+  Flutter --> Passenger : Highlight specific seat form errors\n(countdown timer continues)
+else Valid Traveler Input
+  API -> DB : SELECT hold, trip.fare_etb, trip.departure_time,\nheld_seats[] FROM seat_holds JOIN trips\nWHERE hold_id = $1
+  activate DB
+  DB --> API : holdRecord
+  deactivate DB
+
+  alt Hold Not Owned by passengerId
+    API --> Flutter : 403 Forbidden
+    Flutter --> Passenger : Display unauthorized access error
+  else Hold Expired or Past 1h Booking Cutoff
+    API -> DB : Ensure held seats released to AVAILABLE
+    activate DB
+    DB --> API : released
+    deactivate DB
+    API --> Flutter : 410 Gone {code: "HOLD_EXPIRED"}
+    Flutter --> Passenger : Notify 10-min hold expired; return to Seat Map
+  else Hold Active & 1-to-1 Seat Mapping Matches
+    API -> API : totalAmount = trip.fare_etb * travelers.length\n& generateUniqueBookingRef("BTE-XXXXXX")
+    critical ACID Booking Creation Transaction
+      API -> DB : BEGIN
+      activate DB
+      API -> DB : INSERT bookings (booking_ref, passenger_id, trip_id,\nhold_id, unit_fare_etb, total_amount_etb,\nstatus = 'PENDING_PAYMENT')
+      loop For Each Traveler-Seat Pair (1..5)
+        API -> DB : INSERT booking_passengers\n(booking_id, seat_label, full_name, phone, id_ref)
+      end
+      API -> DB : COMMIT
+      DB --> API : createdBooking
+      deactivate DB
+    end
+    API --> Flutter : 201 Created {bookingId, bookingRef,\nstatus: "PENDING_PAYMENT", totalAmountETB, expiresAt}
+    Flutter --> Passenger : Display booking summary & Pay Now button
+  end
+end
+deactivate API
+deactivate Flutter
+@enduml

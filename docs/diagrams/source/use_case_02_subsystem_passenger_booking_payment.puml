@@ -1,0 +1,82 @@
+@startuml use_case_02_subsystem_passenger_booking_payment
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam actorStyle awesome
+
+title BusTicket Ethiopia — Subsystem A: Passenger Booking, Payment & Ticketing
+
+actor "Guest" as Guest
+actor "Passenger" as Passenger
+actor "System Scheduler\n(Time)" as Scheduler <<External Trigger>>
+
+rectangle "Passenger & Payment Subsystem" {
+
+  package "Account & Profile" {
+    usecase "UC-01: Register\nPassenger Account" as UC01
+    usecase "UC-04: Manage Profile &\nLanguage (EN/AM)" as UC04
+    usecase "UC-05: View Booking\nHistory" as UC05
+  }
+
+  package "Trip Discovery & Seat Locking" {
+    usecase "UC-18: Search & Filter\nDirect Trips" as UC18
+    usecase "UC-20: View Live Seat\nAvailability (Visual/TalkBack)" as UC20
+    usecase "UC-21: Reserve 1–5 Seats\nTemporarily (10-min Hold)" as UC21
+    usecase "UC-22: Release Expired\nHolds & Expire Tickets" as UC22
+    usecase "UC-23: Enter Traveler Details\n& Create Booking" as UC23
+  }
+
+  package "Payment, Verification & E-Ticketing" {
+    usecase "UC-24: Initiate Online\nPayment via Chapa" as UC24
+    usecase "UC-25: Verify Payment &\nConfirm Booking" as UC25
+    usecase "UC-26: Generate Individual\nElectronic Tickets" as UC26
+    usecase "UC-28: Generate Signed\nTicket QR Code" as UC28
+    usecase "UC-27: View & Present\nOffline-Cached E-Tickets" as UC27
+  }
+
+  package "Cancellation, Refunds & Notifications" {
+    usecase "UC-35: Cancel Confirmed\nBooking (Full)" as UC35
+    usecase "UC-36: Process Booking\nor Trip Refund" as UC36
+    usecase "UC-37: Dispatch Bilingual\nLifecycle Notifications" as UC37
+  }
+}
+
+actor "Chapa Payment\nGateway" as Chapa <<External System>>
+actor "Firebase Cloud\nMessaging (FCM)" as FCM <<External System>>
+actor "Email Notification\nService" as Email <<External System>>
+
+' Associations
+Guest --> UC01
+Guest --> UC18
+Guest --> UC20
+
+Passenger --> UC04
+Passenger --> UC05
+Passenger --> UC18
+Passenger --> UC20
+Passenger --> UC23
+Passenger --> UC24
+Passenger --> UC27
+Passenger --> UC35
+
+Scheduler --> UC22
+Scheduler --> UC37
+
+UC01 --> Email
+UC24 --> Chapa
+Chapa --> UC25
+UC36 --> Chapa
+UC37 --> FCM
+UC37 --> Email
+
+' Include & Extend Relationships
+UC21 ..> UC20 : <<extend>>\n[Passenger selects 1–5 seats]
+UC25 ..> UC26 : <<include>>
+UC26 ..> UC28 : <<include>>
+UC25 ..> UC37 : <<include>>
+UC36 ..> UC25 : <<extend>>\n[Late payment after hold expiry]
+UC35 ..> UC36 : <<include>>
+UC35 ..> UC37 : <<include>>
+
+@enduml

@@ -1,0 +1,57 @@
+@startuml architecture_05_offline_verification_sync
+skinparam shadowing false
+skinparam ArrowColor #334155
+skinparam ParticipantBackgroundColor #F8FAFC
+skinparam ParticipantBorderColor #334155
+
+title BusTicket Ethiopia — Offline-First Verification & Sync Architecture
+
+actor "Operator Staff" as Staff
+participant "Operator Web PWA\n(SW + Camera + Verifier)" as PWA
+database "Browser IndexedDB" as IDB
+participant "NestJS Backend\n(OfflineSyncModule)" as API
+database "PostgreSQL" as PG
+actor "Operator Manager" as Mgr
+
+== Phase 1: Online Preparation (Pre-Departure, After 1h Booking Cutoff) ==
+Staff -> PWA : 1. Authenticate online (JWT) & select assigned trip
+PWA -> API : 2. GET /operator/trips/{tripId}/offline-package
+API -> PG : Verify ACTIVE staff, tenant scope & StaffTripAssignment
+PG --> API : Minimized manifest (ticket_code, status, name, seat)
+API --> PWA : Package JSON + Ed25519 Public Key + checksum
+PWA -> IDB : 3. Store manifest, public key & purge_after_utc (+24h)
+note right of PWA : Service Worker caches HTML/JS/CSS/WASM QR decoder
+
+== Phase 2: Disconnected Boarding Operations ==
+note over PWA, API : [Network Disconnected / Terminal Outage]
+Staff -> PWA : 4. Scan passenger QR via WebRTC camera (or manual Ticket ID)
+PWA -> IDB : Verify Ed25519 signature (cached public key),\ntrip_id match, manifest status, & local scan history
+alt Valid & Not Yet Scanned on Device
+  PWA -> IDB : 5. Persist record (log_uuid, device_id, staff_id,\nscanned_at_utc, VALID_OFFLINE, PENDING_SYNC)
+  PWA --> Staff : Green VALID_OFFLINE + chime + increment unsynced badge
+else Duplicate Local / Cancelled / Forged / Unsynced
+  PWA -> IDB : Persist rejected log (PENDING_SYNC)
+  PWA --> Staff : Red INVALID + exact code + alert tone
+end
+
+== Phase 3: Reconnection, Idempotent Sync & Conflict Reconciliation ==
+note over PWA, API : 6. Browser 'online' event fires (or Staff clicks Sync Now)
+PWA -> IDB : Load all PENDING_SYNC records
+PWA -> API : 7. POST /operator/offline-sync/upload (batch with log_uuid)
+API -> PG : 8. Deduplicate by log_uuid; lock electronic_tickets FOR UPDATE
+alt Central Ticket ACTIVE
+  API -> PG : Ticket ACTIVE -> USED; insert ticket_verification_logs; mark SYNCED
+else Central Ticket Already USED (Another Device)
+  API -> PG : Preserve central USED; insert sync_conflict_records (DUPLICATE_CONFLICT)
+else Central Ticket CANCELLED (Post-Sync Cancel)
+  API -> PG : Preserve central CANCELLED; insert sync_conflict_records (CANCELLED_CONFLICT)
+end
+API --> PWA : Per-record sync acknowledgements
+PWA -> IDB : Mark records SYNCED; reset badge; auto-purge manifest 24h post-departure
+
+opt Conflicts Detected
+  API --> Mgr : Alert unresolved conflicts on Operator Dashboard
+  Mgr -> API : 9. Review metadata & POST /operator/conflicts/{id}/resolve (note required)
+  API -> PG : Mark SyncConflictRecord RESOLVED + append AuditLog
+end
+@enduml

@@ -1,0 +1,104 @@
+@startuml activity_01_passenger_registration_authentication
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-01: Passenger Registration and Authentication
+
+|Passenger|
+start
+if (Has Existing Account?) then ([New Passenger])
+  :Enter full name, email/phone,\npassword, and preferred language (EN/AM);
+  |Flutter App|
+  :Perform client-side format validation\nand submit registration request;
+  |Backend|
+  :Validate input DTO and password policy;
+  if (Input Valid?) then ([Invalid Input])
+    |Flutter App|
+    :Display localized field validation errors;
+    stop
+  else ([Valid Input])
+    |Database|
+    :Check email/phone uniqueness;
+    |Backend|
+    if (Identifier Unique?) then ([Duplicate Exists])
+      |Flutter App|
+      :Display 409 Conflict error\n(Account already registered);
+      stop
+    else ([Unique])
+      |Backend|
+      :Hash password (Argon2id/bcrypt)\nand generate time-limited verification code;
+      |Database|
+      :Persist unverified PASSENGER account\nand hashed verification code;
+      |Backend|
+      fork
+        |Notification Service|
+        :Dispatch verification code\nvia Email asynchronously;
+      fork again
+        |Flutter App|
+        :Prompt Passenger to enter\naccount verification code;
+      end fork
+      |Passenger|
+      :Submit verification code;
+      |Backend|
+      :Verify code match and expiration;
+      if (Code Valid & Unexpired?) then ([Invalid / Expired])
+        |Flutter App|
+        :Display error and allow code resend;
+        stop
+      else ([Verified])
+        |Database|
+        :Mark account VERIFIED and ACTIVE;
+      endif
+    endif
+  endif
+else ([Registered Passenger])
+endif
+
+|Passenger|
+:Enter email/phone and password to log in;
+|Flutter App|
+:Submit login credentials over HTTPS;
+|Backend|
+:Check IP/account rate limit\n(<= 10 attempts/min);
+if (Within Rate Limit?) then ([Rate Limit Exceeded])
+  |Database|
+  :Append failed-login burst to AuditLog;
+  |Flutter App|
+  :Display 429 Too Many Requests error;
+  stop
+else ([Within Limit])
+  |Database|
+  :Retrieve user record and account status;
+  |Backend|
+  :Verify password hash and\nconfirm account is ACTIVE & VERIFIED;
+  if (Authentication Valid?) then ([Authentication Failed])
+    |Flutter App|
+    :Display generic 401/403 login error\nwithout exposing which field failed;
+    stop
+  else ([Authentication Succeeded])
+    |Backend|
+    :Issue short-lived JWT access token (<= 15m)\nand rotated refresh token;
+    |Database|
+    :Store hashed refresh token session;
+    |Flutter App|
+    :Store tokens securely and open\nauthenticated Passenger home screen;
+  endif
+endif
+
+|Passenger|
+:Perform authenticated actions\nuntil selecting Log Out;
+|Flutter App|
+:Send logout request with refresh token;
+|Backend|
+:Validate session and revoke refresh token;
+|Database|
+:Mark refresh token REVOKED;
+|Flutter App|
+:Clear local session tokens\nand return to login screen;
+stop
+@enduml

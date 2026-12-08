@@ -1,0 +1,49 @@
+@startuml architecture_01_system_context
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam RectangleBackgroundColor #F8FAFC
+skinparam RectangleBorderColor #334155
+skinparam ActorBorderColor #1E293B
+skinparam ArrowColor #334155
+
+title BusTicket Ethiopia — System Context Diagram
+
+actor "Guest\n(Unregistered)" as Guest
+actor "Passenger\n(Android 8.0+)" as Passenger
+actor "Operator Manager" as OpMgr
+actor "Operator Staff\n(Terminal Verifier)" as OpStaff
+actor "System Administrator" as SysAdmin
+actor "System Scheduler\n(Cron / Time)" as Cron
+
+rectangle "BusTicket Ethiopia Platform" as Platform #EEF2FF {
+  rectangle "Passenger Mobile App\n(Flutter / Android / SQLite\nEN & AM + TalkBack)" as MobileApp
+  rectangle "Operator Web Dashboard\n(PWA / WebRTC Camera\nService Worker + IndexedDB)" as OpWeb
+  rectangle "Administrator Web Dashboard\n(Web SPA / WCAG 2.1 AA)" as AdminWeb
+  rectangle "BusTicket Ethiopia Backend\n(NestJS Modular Monolith\n+ PostgreSQL 15+)" as Backend
+}
+
+cloud "External Services" as Ext #FFFBEB {
+  rectangle "Chapa Payment Gateway\n(Sandbox REST API + Webhooks)" as Chapa
+  rectangle "Firebase Cloud Messaging\n(FCM Push Delivery)" as FCM
+  rectangle "SMTP / Transactional\nEmail Sandbox" as Email
+}
+
+Guest --> MobileApp : Search direct trips,\nregister account
+Guest --> OpWeb : Submit operator\nonboarding request
+Passenger --> MobileApp : Search, hold 1-5 seats, book,\npay, view offline QR tickets, cancel
+OpMgr --> OpWeb : Manage fleet, routes, trips,\nstaff, conflicts, CSV/PDF reports
+OpStaff --> OpWeb : Download trip manifests,\nscan QR online/offline, sync logs
+SysAdmin --> AdminWeb : Approve operators, manage\nlocations, policies, audits
+Cron --> Backend : Trigger hold expirations,\nticket expirations, retries
+
+MobileApp --> Backend : HTTPS REST API (JSON / JWT)
+OpWeb --> Backend : HTTPS REST API (JSON / JWT)
+AdminWeb --> Backend : HTTPS REST API (JSON / JWT)
+
+MobileApp ..> Chapa : Hosted Checkout UI\n(No local card storage)
+Backend --> Chapa : Initialize payment,\nserver-to-server verify, refund
+Chapa --> Backend : Signed HMAC Webhook\n(Async payment status)
+Backend --> FCM : Async push notifications (EN/AM)
+FCM ..> MobileApp : Deliver push alerts
+Backend --> Email : Async transactional emails (EN/AM)
+@enduml

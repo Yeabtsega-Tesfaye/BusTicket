@@ -1,0 +1,72 @@
+@startuml sequence_17_operator_trip_creation_publication
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-17: Operator Trip Creation and Publication (Multi-Operator Isolated)
+
+actor "Operator Manager" as OpMgr
+participant "Operator Web\nDashboard" as OpUI
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+database "PostgreSQL\nDatabase" as DB
+
+OpMgr -> OpUI : Fill trip form (routeId, busId, departureEAT,\nestimatedArrivalEAT, fareETB, publishNow)
+activate OpUI
+OpUI -> API : POST /api/v1/operator/trips\n{routeId, busId, departureTime, arrivalTime, fareETB, publish} [Manager JWT]
+activate API
+API -> Auth : verifyJWT(Manager JWT) & requireRole(OPERATOR_MANAGER)
+activate Auth
+Auth -> DB : SELECT status FROM operators WHERE id = jwtOperatorId
+activate DB
+DB --> Auth : {operatorStatus}
+deactivate DB
+Auth --> API : {managerId, jwtOperatorId, operatorStatus}\n(Client-supplied operatorId ignored)
+deactivate Auth
+
+alt Operator Status != APPROVED (PENDING or SUSPENDED)
+  API --> OpUI : 403 Forbidden {code: "OPERATOR_NOT_APPROVED"}
+  OpUI --> OpMgr : Show operator account restriction error
+else Operator APPROVED
+  API -> API : Validate departure > NOW(),\narrival > departure, fareETB > 0
+
+  alt Invalid Schedule Times or Fare <= 0
+    API --> OpUI : 400 Bad Request {fieldErrors[]}
+    OpUI --> OpMgr : Highlight invalid time/fare fields
+  else Valid Parameters
+    critical ACID Ownership, Overlap Check & Seat Inventory Initialization
+      API -> DB : BEGIN
+      activate DB
+      API -> DB : SELECT id, status FROM direct_routes\nWHERE id = $1 AND operator_id = jwtOperatorId;\nSELECT id, status FROM buses\nWHERE id = $2 AND operator_id = jwtOperatorId FOR UPDATE
+      DB --> API : ownedRoute, ownedBus
+
+      alt Route or Bus Missing / Foreign Tenant / Inactive
+        API -> DB : ROLLBACK
+        API --> OpUI : 403/404 Error {code: "INVALID_TENANT_RESOURCE"}
+      else Route & Bus Active and Owned by jwtOperatorId
+        API -> DB : SELECT id FROM trips\nWHERE bus_id = $1 AND status IN ('DRAFT','PUBLISHED','DEPARTED')\nAND (departure_time < $newArrival AND arrival_time > $newDeparture)
+        DB --> API : overlappingTrips[]
+
+        alt Bus Schedule Overlap Detected (BR-017)
+          API -> DB : ROLLBACK
+          API --> OpUI : 409 Conflict {code: "BUS_SCHEDULE_OVERLAP"}
+        else No Overlap & Seat Template Exists
+          API -> DB : SELECT seat_label, row_num, col_num, cell_type\nFROM bus_seat_templates WHERE bus_id = $1
+          DB --> API : seatTemplate[1..K]
+          API -> DB : INSERT trips (operator_id=jwtOperatorId, route_id, bus_id,\ndeparture_time, arrival_time, fare_etb,\nstatus = publish ? 'PUBLISHED' : 'DRAFT')
+          loop For Each Bookable Seat in Template (1..K)
+            API -> DB : INSERT trip_seat_inventory\n(trip_id, seat_label, row_num, col_num, status='AVAILABLE')
+          end
+          API -> DB : COMMIT
+          DB --> API : createdTrip
+          API --> OpUI : 201 Created {tripId, status, totalSeats: K}
+        end
+      end
+      deactivate DB
+    end
+    OpUI --> OpMgr : Display created/published trip confirmation
+  end
+end
+deactivate API
+deactivate OpUI
+@enduml

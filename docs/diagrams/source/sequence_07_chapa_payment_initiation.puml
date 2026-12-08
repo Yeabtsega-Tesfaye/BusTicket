@@ -1,0 +1,66 @@
+@startuml sequence_07_chapa_payment_initiation
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-07: Chapa Payment Initiation and Hosted Checkout
+
+actor "Passenger" as Passenger
+participant "Flutter Android\nApp" as Flutter
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+database "PostgreSQL\nDatabase" as DB
+participant "Chapa Payment\nGateway" as Chapa
+
+Passenger -> Flutter : Tap "Pay Now" on booking summary
+activate Flutter
+Flutter -> API : POST /api/v1/payments/initiate\n{bookingId} [JWT]
+activate API
+API -> Auth : verifyJWT(JWT) & requireRole(PASSENGER)
+activate Auth
+Auth --> API : {passengerId}
+deactivate Auth
+
+API -> DB : SELECT booking, hold.expires_at, passenger.email\nFROM bookings JOIN seat_holds\nWHERE booking_id = $1
+activate DB
+DB --> API : bookingRecord
+deactivate DB
+
+alt Not Owner, Status != PENDING_PAYMENT, or Hold Expired
+  API --> Flutter : 409/410 Error {code: "BOOKING_NOT_PAYABLE"}
+  Flutter --> Passenger : Show localized error & prevent payment
+else Booking Payable & Hold Unexpired
+  API -> API : generateUniqueMerchantRef("BTE-TX-UUID")
+  API -> DB : INSERT payment_transactions\n(booking_id, tx_ref, amount_etb, currency='ETB',\nprovider='CHAPA', status='PENDING')
+  activate DB
+  DB --> API : paymentId
+  deactivate DB
+
+  API -> Chapa : POST /v1/transaction/initialize [Bearer CHAPA_SECRET]\n{tx_ref, amount, currency: "ETB", email,\ncallback_url, return_url}
+  activate Chapa
+
+  alt Chapa Session Initialized
+    Chapa --> API : 200 OK {status: "success", data: {checkout_url}}
+    API -> DB : UPDATE payment_transactions\nSET checkout_url = $1 WHERE id = $2
+    activate DB
+    DB --> API : updated
+    deactivate DB
+    API --> Flutter : 201 Created {paymentId, txRef, checkoutUrl}
+    Flutter --> Passenger : Open Chapa Hosted Checkout (Custom Tab / WebView)\n[Zero card/PIN data touches BusTicket Ethiopia]
+    Passenger -> Chapa : Enter payment details & authorize transaction
+    Chapa --> Flutter : Redirect to return_url
+    Flutter --> Passenger : Show "Verifying Payment..." screen\n(Awaiting backend webhook verification in SD-08)
+  else Chapa Gateway Unreachable / Timeout
+    Chapa --> API : 5xx / Network Timeout
+    API -> DB : UPDATE payment_transactions SET status = 'FAILED'
+    activate DB
+    DB --> API : updated
+    deactivate DB
+    API --> Flutter : 502 Bad Gateway {code: "PAYMENT_GATEWAY_UNAVAILABLE"}
+    Flutter --> Passenger : Show retry prompt while seat hold remains active
+  end
+  deactivate Chapa
+end
+deactivate API
+deactivate Flutter
+@enduml

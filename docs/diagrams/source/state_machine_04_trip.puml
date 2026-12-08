@@ -1,0 +1,22 @@
+@startuml state_machine_04_trip
+skinparam shadowing false
+skinparam StateBackgroundColor #F8FAFC
+skinparam StateBorderColor #334155
+skinparam ArrowColor #334155
+
+title SM-04: Trip Lifecycle State Machine
+
+[*] --> DRAFT : createTrip() [valid route, active bus, fare > 0, no overlap]
+[*] --> PUBLISHED : createAndPublishTrip() [operator APPROVED & seat inventory initialized]
+
+DRAFT --> PUBLISHED : publishTrip() [operator APPROVED & departure > nowUtc & seats initialized]
+DRAFT --> CANCELLED : cancelDraft() [operator manager cancels before publishing]
+
+PUBLISHED --> DEPARTED : markDeparted() [nowUtc >= departureTimeUtc]
+PUBLISHED --> CANCELLED : cancelTrip() [operator manager cancels; triggers 100% refunds]
+
+DEPARTED --> COMPLETED : completeTrip() [arrival reached; expires unscanned ACTIVE tickets]
+
+CANCELLED --> [*]
+COMPLETED --> [*]
+@enduml

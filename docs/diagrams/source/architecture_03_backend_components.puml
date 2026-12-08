@@ -1,0 +1,86 @@
+@startuml architecture_03_backend_components
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam ComponentBackgroundColor #F8FAFC
+skinparam ComponentBorderColor #334155
+skinparam ArrowColor #334155
+
+title BusTicket Ethiopia — NestJS Backend Component Diagram
+
+package "Shared Kernel & Cross-Cutting Infrastructure" #F1F5F9 {
+  [Config & Crypto\n(Ed25519 Keys, JWT)] as CoreInfra
+  [DatabaseModule\n(PostgreSQL Pool & Tx Manager)] as DbMod
+  [AuditModule\n(Global Append-Only Logger)] as AuditMod
+  [NotificationsModule\n(Outbox Worker: FCM + SMTP)] as NotifMod
+}
+
+package "Identity & Governance Modules" #EFF6FF {
+  [AuthModule] as AuthMod
+  [UsersModule] as UsersMod
+  [OperatorsModule] as OpMod
+  [StaffModule] as StaffMod
+  [AdminModule] as AdminMod
+}
+
+package "Transportation & Inventory Modules" #ECFDF5 {
+  [LocationsModule] as LocMod
+  [BusesModule] as BusMod
+  [RoutesModule] as RouteMod
+  [TripsModule] as TripMod
+  [SeatInventoryModule] as SeatMod
+}
+
+package "Booking, Payment & Ticketing Modules" #FFF7ED {
+  [BookingsModule] as BkgMod
+  [PaymentsModule] as PayMod
+  [TicketsModule] as TktMod
+  [VerificationModule] as VerifMod
+  [OfflineSyncModule] as SyncMod
+}
+
+package "Analytics Module" #FEFCE8 {
+  [ReportsModule] as RepMod
+}
+
+AuthMod --> UsersMod
+AuthMod --> OpMod
+StaffMod --> UsersMod
+StaffMod --> OpMod
+AdminMod --> OpMod
+AdminMod --> UsersMod
+
+RouteMod --> LocMod
+RouteMod --> OpMod
+BusMod --> OpMod
+TripMod --> RouteMod
+TripMod --> BusMod
+TripMod --> SeatMod
+
+SeatMod --> TripMod
+SeatMod --> AdminMod : Read policy config
+BkgMod --> SeatMod
+BkgMod --> TripMod
+BkgMod --> AdminMod : Read policy config
+
+PayMod --> BkgMod
+PayMod --> TktMod : Issue tickets on confirm
+TktMod --> CoreInfra : Ed25519 private signing
+VerifMod --> TktMod
+VerifMod --> StaffMod : Check trip assignment
+SyncMod --> TktMod
+SyncMod --> VerifMod
+SyncMod --> StaffMod
+
+RepMod --> BkgMod
+RepMod --> PayMod
+RepMod --> TripMod
+
+BkgMod ..> NotifMod
+PayMod ..> NotifMod
+TripMod ..> NotifMod
+AdminMod ..> AuditMod
+OpMod ..> AuditMod
+PayMod ..> AuditMod
+SyncMod ..> AuditMod
+AuthMod ..> AuditMod
+@enduml

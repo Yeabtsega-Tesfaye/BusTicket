@@ -1,0 +1,79 @@
+@startuml sequence_14_offline_verification_sync
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-14: Idempotent Offline Verification Synchronization
+
+participant "Operator Web\nDashboard (PWA)" as OpUI
+database "Browser IndexedDB /\nLocal Cache" as IDB
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+participant "Offline Sync\nService" as SyncSvc
+database "PostgreSQL\nDatabase" as DB
+participant "Notification Service\n(Async Queue)" as Notif
+
+OpUI -> OpUI : Detect browser "online" event\n(or Staff clicks "Sync Now")
+activate OpUI
+OpUI -> IDB : SELECT * FROM offline_logs\nWHERE sync_status = 'PENDING_SYNC'
+activate IDB
+IDB --> OpUI : pendingLogs[1..M]
+deactivate IDB
+
+opt pendingLogs is Non-Empty
+  OpUI -> API : POST /api/v1/offline/sync-logs\n{deviceId, logs: pendingLogs[]} [Staff JWT]
+  activate API
+  API -> Auth : verifyJWT(Staff JWT) & extractAuthoritativeTenant()
+  activate Auth
+  Auth --> API : {staffId, jwtOperatorId}
+  deactivate Auth
+
+  API -> SyncSvc : processBatch(staffId, jwtOperatorId, deviceId, pendingLogs)
+  activate SyncSvc
+
+  loop For Each Offline Log Record (1..M)
+    critical ACID Per-Record Reconciliation Transaction
+      SyncSvc -> DB : BEGIN
+      activate DB
+      SyncSvc -> DB : SELECT id FROM ticket_verification_logs\nWHERE client_log_uuid = $1
+      DB --> SyncSvc : existingLog
+
+      alt Duplicate Batch Replay (logUuid Already Exists)
+        SyncSvc -> DB : COMMIT (No-op — Idempotent NFR-012)
+      else New Offline Log Record
+        SyncSvc -> DB : SELECT id, operator_id, status, used_at\nFROM electronic_tickets\nWHERE ticket_id = $1 FOR UPDATE
+        DB --> SyncSvc : centralTicket
+
+        alt centralTicket.operator_id != jwtOperatorId
+          SyncSvc -> DB : Reject record (WRONG_OPERATOR) & COMMIT
+        else Log Outcome != VALID_OFFLINE (Rejected Local Scan)
+          SyncSvc -> DB : INSERT ticket_verification_logs\n(OFFLINE_SYNC, log.outcome, log.scannedAtUTC, NOW()) & COMMIT
+        else Log Outcome == VALID_OFFLINE & Central Status == ACTIVE
+          SyncSvc -> DB : UPDATE electronic_tickets SET status='USED', used_at=log.scannedAtUTC;\nINSERT ticket_verification_logs (OFFLINE_SYNC, VALID, logUuid, offlineTs, syncTs);\nCOMMIT
+        else Log Outcome == VALID_OFFLINE & Central Status == USED (Cross-Device Duplicate)
+          SyncSvc -> DB : Preserve existing central USED record (Zero overwrite — NFR-031);\nINSERT sync_conflict_records\n(type='DUPLICATE_CONFLICT', ticketId, existingScanMeta, incomingScanMeta,\nstatus='OPEN', operator_id=jwtOperatorId);\nCOMMIT
+        else Log Outcome == VALID_OFFLINE & Central Status == CANCELLED
+          SyncSvc -> DB : Preserve central CANCELLED status (Authoritative — OD-008);\nINSERT sync_conflict_records\n(type='CANCELLED_CONFLICT', ticketId, incomingScanMeta,\nstatus='OPEN', operator_id=jwtOperatorId);\nCOMMIT
+        end
+      end
+      deactivate DB
+    end
+  end
+
+  opt One or More Conflicts Flagged in Batch
+    SyncSvc ->> Notif : notifyOperatorManagersOfSyncConflicts(jwtOperatorId, conflictIds[])
+  end
+
+  SyncSvc --> API : {results: [{logUuid, status: "SYNCED|DUPLICATE_CONFLICT|CANCELLED_CONFLICT"}]}
+  deactivate SyncSvc
+  API --> OpUI : 200 OK {results[]}
+  deactivate API
+
+  OpUI -> IDB : Update acknowledged logs to SYNCED\n& schedule manifest auto-purge 24h post-departure (NFR-033)
+  activate IDB
+  IDB --> OpUI : updated
+  deactivate IDB
+  OpUI -> OpUI : Update pending sync badge to 0
+end
+deactivate OpUI
+@enduml

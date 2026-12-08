@@ -1,0 +1,49 @@
+@startuml sequence_03_trip_search
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-03: Direct Intercity Trip Search and Result Retrieval
+
+actor "Passenger\n(or Guest)" as Passenger
+participant "Flutter Android\nApp" as Flutter
+participant "NestJS REST\nAPI" as API
+database "PostgreSQL\nDatabase" as DB
+
+Passenger -> Flutter : Open Search screen
+activate Flutter
+Flutter -> API : GET /api/v1/locations?active=true
+activate API
+API -> DB : SELECT id, name_en, name_am, terminal\nFROM locations WHERE status = 'ACTIVE'
+activate DB
+DB --> API : activeLocations[]
+deactivate DB
+API --> Flutter : 200 OK {locations[]}
+deactivate API
+Flutter --> Passenger : Render origin/destination dropdowns\nin selected language (EN / AM)
+
+Passenger -> Flutter : Select originId, destinationId,\ntravelDate (EAT), optional operatorId & sort
+Flutter -> API : GET /api/v1/trips/search?originId&destId&date&operatorId&sort
+activate API
+API -> API : validateQuery(originId != destId,\ndate >= today_EAT)
+
+alt Invalid Search Criteria
+  API --> Flutter : 400 Bad Request {code: "INVALID_SEARCH_CRITERIA"}
+  Flutter --> Passenger : Show localized validation message
+else Valid Search Criteria
+  API -> DB : SELECT published direct trips\nJOIN approved operators, buses\nWHERE origin_id=$1 AND dest_id=$2\nAND trip_date_eat=$3\nAND departure_time > NOW() + INTERVAL '1 hour'\n+ COUNT(seats WHERE state='AVAILABLE'\n  OR (state='HELD' AND hold_expires_at < NOW()))
+  activate DB
+  DB --> API : matchingTrips[]
+  deactivate DB
+
+  alt matchingTrips is Empty
+    API --> Flutter : 200 OK {trips: [], total: 0}
+    Flutter --> Passenger : Display localized empty-state\n"No trips found for selected route/date"
+  else Matching Trips Found
+    API --> Flutter : 200 OK {trips[operator, busClass,\ndepartureEAT, arrivalEAT, fareETB, availableSeats]}
+    Flutter --> Passenger : Render accessible trip cards\n(with TalkBack Semantics & Sold Out badges)
+  end
+end
+deactivate API
+deactivate Flutter
+@enduml

@@ -1,0 +1,72 @@
+@startuml sequence_10_payment_failure_and_retry
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-10: Payment Failure Handling and In-Hold Payment Retry
+
+actor "Passenger" as Passenger
+participant "Flutter Android\nApp" as Flutter
+participant "NestJS REST\nAPI" as API
+database "PostgreSQL\nDatabase" as DB
+participant "Chapa Payment\nGateway" as Chapa
+participant "Notification Service\n(Async Queue)" as Notif
+
+Chapa ->> API : Signed webhook (tx_ref_1, failed)
+activate API
+API -> Chapa : GET /v1/transaction/verify/{tx_ref_1}
+activate Chapa
+Chapa --> API : {status: "failed", reason: "INSUFFICIENT_FUNDS"}
+deactivate Chapa
+
+API -> DB : UPDATE payment_transactions\nSET status = 'FAILED', failure_reason = $1\nWHERE tx_ref = 'tx_ref_1'
+activate DB
+DB --> API : updated (Booking remains PENDING_PAYMENT; 0 tickets issued)
+deactivate DB
+
+API ->> Notif : enqueuePaymentFailed(passengerId, bookingRef, lang)
+API --> Chapa : 200 OK
+deactivate API
+
+Flutter -> API : GET /api/v1/bookings/{bookingId} [JWT]
+activate Flutter
+activate API
+API -> DB : SELECT booking.status, latest_payment.status, hold.expires_at
+activate DB
+DB --> API : {booking: PENDING_PAYMENT, payment: FAILED, expiresAt}
+deactivate DB
+API --> Flutter : 200 OK {bookingStatus, paymentStatus: "FAILED", expiresAt}
+deactivate API
+Flutter --> Passenger : Show payment failed + remaining countdown timer\nand "Retry Payment" button
+
+Passenger -> Flutter : Tap "Retry Payment"
+Flutter -> API : POST /api/v1/payments/initiate {bookingId} [JWT]
+activate API
+API -> DB : SELECT booking.status, hold.expires_at\nFROM bookings JOIN seat_holds WHERE id = $1
+activate DB
+DB --> API : bookingState
+deactivate DB
+
+alt Hold Still Unexpired (expires_at > NOW())
+  API -> API : generateNewUniqueMerchantRef("tx_ref_2")
+  API -> DB : INSERT payment_transactions\n(booking_id, tx_ref='tx_ref_2', status='PENDING')
+  activate DB
+  DB --> API : paymentId2
+  deactivate DB
+  API -> Chapa : POST /v1/transaction/initialize {tx_ref: "tx_ref_2", amount, ETB}
+  activate Chapa
+  Chapa --> API : 200 OK {checkout_url_2}
+  deactivate Chapa
+  API --> Flutter : 201 Created {txRef: "tx_ref_2", checkoutUrl: checkout_url_2}
+  Flutter --> Passenger : Open new Chapa checkout session
+else Seat Hold Expired (expires_at <= NOW())
+  API -> DB : UPDATE bookings SET status = 'EXPIRED';\nRelease seats to AVAILABLE
+  activate DB
+  DB --> API : expired
+  deactivate DB
+  API --> Flutter : 410 Gone {code: "HOLD_EXPIRED"}
+  Flutter --> Passenger : Inform hold expired; redirect to Seat Map
+end
+deactivate API
+deactivate Flutter
+@enduml

@@ -1,0 +1,103 @@
+@startuml activity_04_online_payment
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ActivityBackgroundColor #F8FAFC
+skinparam ActivityBorderColor #334155
+skinparam ArrowColor #334155
+skinparam SwimlaneBorderColor #475569
+skinparam SwimlaneTitleFontStyle bold
+
+title AD-04: Online Payment and Backend Verification (Chapa Sandbox)
+
+|Passenger|
+start
+:Tap Pay Now on booking summary;
+|Flutter App|
+:Request payment initiation for booking_id;
+|Backend|
+:Verify booking ownership, PENDING_PAYMENT status,\nand unexpired seat hold;
+if (Booking Eligible for Payment?) then ([Hold Expired / Invalid State])
+  |Flutter App|
+  :Display error and prevent checkout;
+  stop
+else ([Eligible])
+  |Backend|
+  :Generate unique merchant reference (tx_ref);
+  |Database|
+  :Insert PaymentTransaction (status = PENDING);
+  |Backend|
+  :Request hosted checkout session\n(tx_ref, total_amount, ETB, webhook URL);
+  |Payment Provider|
+  :Create checkout session and return checkout_url;
+  |Flutter App|
+  :Redirect Passenger to Chapa hosted UI\n(No card/PIN stored in app);
+  |Passenger|
+  :Complete or cancel payment in Chapa UI;
+  |Payment Provider|
+  :Process payment and transmit signed\nwebhook callback to Backend;
+
+  |Backend|
+  :Verify webhook cryptographic signature;
+  if (Signature Valid?) then ([Invalid Signature])
+    |Database|
+    :Log unauthorized webhook attempt;
+    |Backend|
+    :Reject with HTTP 401/403 (No state change);
+    stop
+  else ([Valid Signature])
+    |Database|
+    :Load PaymentTransaction by tx_ref;
+    |Backend|
+    if (Already Finalized?) then ([Duplicate Callback])
+      :Return HTTP 200 OK idempotently\n(Zero duplicate processing);
+      stop
+    else ([First Processing])
+      :Perform server-to-server verification call\nto Chapa API using tx_ref;
+      |Payment Provider|
+      :Return authoritative status,\npaid_amount, and currency;
+      |Backend|
+      :Validate paid_amount == booking.total_amount\nand currency == ETB;
+      if (Verified Gateway Outcome?) then ([Payment Pending])
+        |Database|
+        :Keep PaymentTransaction as PENDING;
+        |Flutter App|
+        :Show Verifying Payment status;
+        stop
+      elseif (Outcome?) then ([Payment Failed])
+        |Database|
+        :Update PaymentTransaction to FAILED\n(Booking stays PENDING_PAYMENT if hold active);
+        fork
+          |Notification Service|
+          :Send bilingual payment-failed notice;
+        fork again
+          |Flutter App|
+          :Show failure and allow retry\nif seat hold has not expired;
+        end fork
+        stop
+      else ([Payment Successful & Amount Valid])
+        |Database|
+        :BEGIN ACID Transaction\nLock Booking and TripSeatInventory rows;
+        if (Seats Still Held for This Booking?) then ([Hold Expired])
+          :Set Payment = RECONCILIATION_REQUIRED\nKeep Booking = EXPIRED\n(Do NOT overwrite new seat owner);
+          :Create PENDING 100% RefundTransaction\nand AuditLog alert;
+          :COMMIT Transaction;
+          fork
+            |Notification Service|
+            :Notify Passenger & Admin of late\npayment reconciliation and refund;
+          fork again
+            |Flutter App|
+            :Inform Passenger hold expired\nand full refund is queued;
+          end fork
+          stop
+        else ([Hold Valid / Seats Locked])
+          :Set Payment = SUCCESSFUL\nSet Booking = CONFIRMED\nSet Seats = BOOKED;
+          :COMMIT Transaction;
+          |Backend|
+          :Trigger Individual E-Ticket Generation (AD-05);
+          stop
+        endif
+      endif
+    endif
+  endif
+endif
+@enduml

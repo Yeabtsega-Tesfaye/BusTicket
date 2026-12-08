@@ -1,0 +1,68 @@
+@startuml sequence_09_confirmation_ticket_generation
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-09: Transactional Booking Confirmation and Individual QR Ticket Generation
+
+participant "NestJS REST\nAPI" as API
+participant "Ticket & Crypto\nService" as TicketSvc
+database "PostgreSQL\nDatabase" as DB
+participant "Notification Service\n(Async Queue)" as Notif
+participant "FCM / Email\nProviders" as ExtNotif
+participant "Flutter Android\nApp" as Flutter
+actor "Passenger" as Passenger
+
+activate API
+critical ACID Confirmation & Individual Ticket Issuance Transaction
+  API -> DB : BEGIN
+  activate DB
+  API -> DB : SELECT booking, seat_holds, trip_seat_inventory[]\nFOR UPDATE
+  DB --> API : Locked rows (Seats still HELD by this booking)
+
+  API -> DB : UPDATE payment_transactions SET status='SUCCESSFUL',\nverified_at=NOW();\nUPDATE bookings SET status='CONFIRMED';\nUPDATE trip_seat_inventory SET status='BOOKED'
+  DB --> API : coreStatesUpdated
+
+  API -> DB : SELECT bp.id, bp.full_name, bp.seat_label,\ntrip.id, trip.operator_id FROM booking_passengers bp
+  DB --> API : travelerSeatPairs[1..N]
+
+  API -> TicketSvc : issueTicketsForBooking(bookingId, travelerSeatPairs)
+  activate TicketSvc
+  loop For Each Traveler-Seat Pair (1..N)
+    TicketSvc -> TicketSvc : generateUniqueTicketId("TKT-XXXX")\n& buildCompactPayload(ticketId, tripId, operatorId, seatLabel)
+    TicketSvc -> TicketSvc : signPayloadEd25519(payload, BACKEND_PRIVATE_KEY)
+    TicketSvc -> DB : INSERT electronic_tickets\n(ticket_id, booking_id, trip_id, operator_id,\ntraveler_name, seat_label, signed_qr_payload, status='ACTIVE')
+    DB --> TicketSvc : ticketRow
+  end
+  TicketSvc --> API : issuedTickets[1..N]
+  deactivate TicketSvc
+
+  API -> DB : COMMIT
+  DB --> API : committed
+  deactivate DB
+end
+
+API ->> Notif : enqueueBookingConfirmed(passengerId, bookingRef, lang)
+activate Notif
+par Asynchronous Multi-Channel Dispatch (No Booking Rollback on Failure)
+  Notif ->> ExtNotif : sendFCMPush(deviceToken, localizedMsg)
+else
+  Notif ->> ExtNotif : sendConfirmationEmail(email, bookingRef, ticketsSummary, lang)
+end
+deactivate Notif
+deactivate API
+
+Passenger -> Flutter : Poll / refresh booking status
+activate Flutter
+Flutter -> API : GET /api/v1/bookings/{bookingId}/tickets [JWT]
+activate API
+API -> DB : SELECT electronic_tickets WHERE booking_id=$1\nAND booking.passenger_id=$2
+activate DB
+DB --> API : tickets[1..N]
+deactivate DB
+API --> Flutter : 200 OK {bookingStatus: "CONFIRMED", tickets[1..N]}
+deactivate API
+Flutter -> Flutter : Cache tickets & signed QR payloads locally\n(offline terminal presentation + TalkBack readout)
+Flutter --> Passenger : Display swipeable individual QR e-tickets
+deactivate Flutter
+@enduml

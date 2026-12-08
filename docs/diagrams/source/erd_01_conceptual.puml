@@ -1,0 +1,68 @@
+@startuml erd_01_conceptual
+hide circle
+skinparam linetype ortho
+skinparam shadowing false
+skinparam EntityBackgroundColor #F8FAFC
+skinparam EntityBorderColor #334155
+skinparam ArrowColor #334155
+
+title BusTicket Ethiopia — Conceptual Entity Relationship Diagram
+
+entity "Operator" as OP
+entity "User" as USR
+entity "Passenger Profile" as PPROF
+entity "Location" as LOC
+entity "Direct Route" as ROUTE
+entity "Bus" as BUS
+entity "Bus Seat Template" as BST
+entity "Trip" as TRIP
+entity "Trip Seat Inventory" as TSI
+entity "Staff Trip Assignment" as STA
+entity "Seat Hold" as HOLD
+entity "Booking" as BKG
+entity "Booking Passenger" as BP
+entity "Payment Transaction" as PAY
+entity "Refund Transaction" as REF
+entity "Electronic Ticket" as TKT
+entity "Offline Sync Package" as OSP
+entity "Offline Verification Record" as OVR
+entity "Ticket Verification Log" as TVL
+entity "Sync Conflict Record" as SCR
+entity "Notification Record" as NOTIF
+entity "Audit Log" as AUDIT
+entity "Platform Policy Config" as POL
+
+OP ||--o{ USR : "employs"
+USR ||--o| PPROF : "extends (Passenger)"
+OP ||--o{ BUS : "owns"
+OP ||--o{ ROUTE : "operates"
+OP ||--o{ TRIP : "schedules"
+LOC ||--o{ ROUTE : "origin of"
+LOC ||--o{ ROUTE : "destination of"
+BUS ||--|{ BST : "defines layout"
+ROUTE ||--o{ TRIP : "followed by"
+BUS ||--o{ TRIP : "assigned to"
+TRIP ||--|{ TSI : "owns seats"
+BST ||--o{ TSI : "instantiates"
+TRIP ||--o{ STA : "authorizes staff"
+USR ||--o{ STA : "assigned to"
+USR ||--o{ HOLD : "places"
+TRIP ||--o{ HOLD : "locks seats"
+HOLD |o--o{ TSI : "holds (1..5)"
+USR ||--o{ BKG : "owns"
+TRIP ||--o{ BKG : "booked on"
+HOLD |o--o| BKG : "converts to"
+BKG ||--|{ BP : "contains (1..5)"
+TSI ||--o{ BP : "allocated to"
+BKG ||--o{ PAY : "paid via"
+PAY ||--o{ REF : "refunded by"
+BP ||--o| TKT : "receives"
+TKT ||--o{ TVL : "audited by"
+USR ||--o{ TVL : "verifies"
+TRIP ||--o{ OSP : "snapshotted in"
+TKT ||--o{ OVR : "scanned offline"
+OVR |o--o| SCR : "triggers"
+USR ||--o{ NOTIF : "receives"
+USR |o--o{ AUDIT : "performs"
+USR ||--o{ POL : "configures"
+@enduml

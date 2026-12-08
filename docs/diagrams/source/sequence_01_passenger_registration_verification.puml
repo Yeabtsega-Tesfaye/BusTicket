@@ -1,0 +1,76 @@
+@startuml sequence_01_passenger_registration_verification
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-01: Passenger Registration and Account Verification
+
+actor "Passenger\n(Guest)" as Passenger
+participant "Flutter Android\nApp" as Flutter
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+database "PostgreSQL\nDatabase" as DB
+participant "Notification Service\n(Async Queue)" as Notif
+participant "Email Provider" as Email
+
+Passenger -> Flutter : Enter name, email/phone,\npassword, language (EN/AM)
+activate Flutter
+Flutter -> API : POST /api/v1/auth/register\n{fullName, email, phone, password, lang}
+activate API
+API -> Auth : validateRegistrationDto(payload)
+activate Auth
+Auth -> DB : SELECT id FROM users\nWHERE email = $1 OR phone = $2
+activate DB
+DB --> Auth : queryResult
+deactivate DB
+
+alt Duplicate Email or Phone Exists
+  Auth --> API : throw ConflictException (409)
+  API --> Flutter : 409 Conflict {code: "ACCOUNT_EXISTS"}
+  Flutter --> Passenger : Show localized duplicate account error
+else Identifier Unique
+  Auth -> Auth : hashPassword(Argon2id/bcrypt)\n& generateOTP(expires = +15m)
+  Auth -> DB : INSERT user (PASSENGER, UNVERIFIED)\n& hashed verification_token
+  activate DB
+  DB --> Auth : userId
+  deactivate DB
+  Auth ->> Notif : enqueueVerificationEmail(email, otp, lang)
+  activate Notif
+  Notif ->> Email : sendVerificationEmail(email, otp, lang)
+  deactivate Notif
+  Auth --> API : {userId, status: "VERIFICATION_REQUIRED"}
+  API --> Flutter : 201 Created {verificationRequired: true}
+  Flutter --> Passenger : Prompt for verification code
+end
+deactivate Auth
+deactivate API
+
+opt User Proceeds to Verify Account
+  Passenger -> Flutter : Submit 6-digit verification code
+  Flutter -> API : POST /api/v1/auth/verify\n{email, otp}
+  activate API
+  API -> Auth : verifyAccountCode(email, otp)
+  activate Auth
+  Auth -> DB : SELECT verification_token, expires_at\nFROM users WHERE email = $1
+  activate DB
+  DB --> Auth : tokenRecord
+  deactivate DB
+
+  alt Valid and Unexpired Code
+    Auth -> DB : UPDATE users SET status = 'ACTIVE',\nverified_at = NOW(), otp = NULL
+    activate DB
+    DB --> Auth : updatedRow
+    deactivate DB
+    Auth --> API : {verified: true}
+    API --> Flutter : 200 OK {status: "ACTIVE"}
+    Flutter --> Passenger : Account verified; navigate to Login
+  else Invalid or Expired Code
+    Auth --> API : throw BadRequestException (400)
+    API --> Flutter : 400 Bad Request {code: "INVALID_OR_EXPIRED_OTP"}
+    Flutter --> Passenger : Display error with Resend Code option
+  end
+  deactivate Auth
+  deactivate API
+end
+deactivate Flutter
+@enduml

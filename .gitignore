@@ -1,0 +1,38 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+
+# Logs
+*.log
+
+# Node.js
+node_modules/
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+coverage/
+
+# PHP / Laravel
+/vendor/
+
+# Python
+__pycache__/
+.venv/
+venv/
+*.py[cod]
+
+# Generated temporary files
+*.tmp
+*.bak

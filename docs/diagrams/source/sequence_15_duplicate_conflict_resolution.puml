@@ -1,0 +1,69 @@
+@startuml sequence_15_duplicate_conflict_resolution
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-15: Offline Duplicate Ticket Conflict Resolution (Tenant-Isolated)
+
+actor "Operator Manager" as OpMgr
+participant "Operator Web\nDashboard" as OpUI
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+database "PostgreSQL\nDatabase" as DB
+
+OpMgr -> OpUI : Open Conflict Reconciliation Queue
+activate OpUI
+OpUI -> API : GET /api/v1/operator/sync-conflicts?status=OPEN [Manager JWT]
+activate API
+API -> Auth : verifyJWT(Manager JWT) & requireRole(OPERATOR_MANAGER)
+activate Auth
+Auth --> API : {managerId, jwtOperatorId} (Authoritative tenant claim)
+deactivate Auth
+
+API -> DB : SELECT conflict.*, ticket.ticket_id, ticket.seat_label,\nticket.traveler_name FROM sync_conflict_records conflict\nJOIN electronic_tickets ticket\nWHERE conflict.operator_id = jwtOperatorId AND status = 'OPEN'
+activate DB
+DB --> API : openConflicts[]
+deactivate DB
+API --> OpUI : 200 OK {conflicts[]}
+deactivate API
+OpUI --> OpMgr : Display conflict details\n(Primary vs. Conflicting Device ID, Staff ID, UTC Timestamps)
+
+OpMgr -> OpUI : Select resolution outcome (e.g., FLAGGED_UNAUTHORIZED_BOARDING)\n& enter mandatory resolution note
+OpUI -> API : PATCH /api/v1/operator/sync-conflicts/{conflictId}/resolve\n{outcome, resolutionNote} [Manager JWT]
+activate API
+API -> Auth : verifyJWT(Manager JWT) & requireRole(OPERATOR_MANAGER)
+activate Auth
+Auth --> API : {managerId, jwtOperatorId}
+deactivate Auth
+
+API -> API : Validate resolutionNote is non-empty
+
+alt Missing Resolution Note
+  API --> OpUI : 400 Bad Request {code: "RESOLUTION_NOTE_REQUIRED"}
+  OpUI --> OpMgr : Highlight mandatory note field
+else Valid Resolution Input
+  API -> DB : SELECT id, operator_id, status FROM sync_conflict_records\nWHERE id = $1
+  activate DB
+  DB --> API : conflictRow
+  deactivate DB
+
+  alt Conflict Not Found or Belongs to Another Operator
+    API --> OpUI : 403/404 Forbidden (Tenant Isolation Enforced)
+    OpUI --> OpMgr : Show access denied error
+  else Conflict Belongs to jwtOperatorId & Status == OPEN
+    critical ACID Conflict Closure & Immutable Audit Transaction
+      API -> DB : BEGIN
+      activate DB
+      API -> DB : UPDATE sync_conflict_records\nSET status = 'RESOLVED', resolution_outcome = $1,\nresolution_note = $2, resolved_by = managerId, resolved_at = NOW()\nWHERE id = $3 AND operator_id = jwtOperatorId
+      API -> DB : INSERT audit_logs (actor_id=managerId, role='OPERATOR_MANAGER',\noperator_id=jwtOperatorId, action='SYNC_CONFLICT_RESOLVED',\ntarget_entity='SyncConflictRecord', target_id=conflictId, ts=NOW())
+      API -> DB : COMMIT
+      DB --> API : resolved
+      deactivate DB
+    end
+    API --> OpUI : 200 OK {conflictId, status: "RESOLVED"}
+    OpUI --> OpMgr : Remove conflict from open queue & show confirmation
+  end
+end
+deactivate API
+deactivate OpUI
+@enduml

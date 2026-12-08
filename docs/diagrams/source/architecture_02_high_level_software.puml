@@ -1,0 +1,105 @@
+@startuml architecture_02_high_level_software
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam packageStyle rectangle
+skinparam ComponentBackgroundColor #F8FAFC
+skinparam ComponentBorderColor #334155
+skinparam ArrowColor #334155
+
+title BusTicket Ethiopia — High-Level Software Architecture
+
+package "Presentation & Client Tier" {
+  package "Passenger Mobile App (Flutter / Dart / Material 3)" as FlutterPkg #EFF6FF {
+    [BLoC State Layer] as Bloc
+    [Bilingual L10n (EN/AM)\n& TalkBack Semantics] as L10n
+    [SQLite Local Store\n(Cached Tickets & Prefs)] as Sqlite
+    [HTTP Client + JWT Interceptor] as MobHttp
+    Bloc --> L10n
+    Bloc --> Sqlite
+    Bloc --> MobHttp
+  }
+
+  package "Operator Web Dashboard (React TS PWA)" as OpWebPkg #ECFDF5 {
+    [Fleet, Trip, Conflict &\nReport Views (WCAG AA)] as OpUI
+    [WebRTC QR Camera\n& Manual ID Scanner] as Scanner
+    [Local Ed25519 Verifier\n(Public Key Only)] as LocalVerify
+    [Service Worker\n(App Shell Cache)] as SW
+    [IndexedDB Store\n(Manifests & PENDING_SYNC)] as IDB
+    OpUI --> Scanner
+    Scanner --> LocalVerify
+    LocalVerify --> IDB
+    SW ..> OpUI : Offline assets
+  }
+
+  package "Administrator Web Dashboard (React TS SPA)" as AdminPkg #FEFCE8 {
+    [Governance, Reconciliation,\nPolicy & Audit UI (WCAG AA)] as AdminUI
+  }
+}
+
+package "Edge & Security Tier" {
+  [Reverse Proxy / TLS 1.2+\nRate Limiter & CORS Policy] as Proxy
+}
+
+package "Application Tier — NestJS Modular Monolith (Node.js / TypeScript)" as NestPkg #F5F3FF {
+  [API Layer: REST Controllers,\nDTO Validation, OpenAPI 3.0] as ApiLayer
+  [Cross-Cutting Guards:\nJWT Auth, RBAC, Tenant Isolation,\nAudit Interceptor] as Guards
+
+  package "Core Domain Services" {
+    [Auth & Identity] as SvcAuth
+    [Fleet, Route & Trip\nManagement] as SvcTransport
+    [Atomic Seat Locking\n& Multi-Passenger Booking] as SvcBooking
+    [Payment & Tiered\nRefund Engine] as SvcPayment
+    [Ed25519 Ticket Issuance\n& Online Verification] as SvcTicket
+    [Offline Manifest Packager\n& Sync Conflict Engine] as SvcSync
+    [Reporting & Governance] as SvcReport
+  }
+
+  package "Asynchronous & Scheduled Workers" {
+    [Cron Scheduler\n(Hold Expiry & Trip Completion)] as Scheduler
+    [Outbox Notification Worker\n(3x Exponential Backoff)] as NotifWorker
+  }
+
+  ApiLayer --> Guards
+  Guards --> SvcAuth
+  Guards --> SvcTransport
+  Guards --> SvcBooking
+  Guards --> SvcPayment
+  Guards --> SvcTicket
+  Guards --> SvcSync
+  Guards --> SvcReport
+  Scheduler --> SvcBooking
+  Scheduler --> SvcTicket
+  SvcBooking ..> NotifWorker : Enqueue events
+  SvcPayment ..> NotifWorker : Enqueue events
+  SvcTransport ..> NotifWorker : Enqueue events
+}
+
+package "Data Persistence Tier" {
+  database "PostgreSQL 15+\n(ACID, Row-Level Locks,\nComposite Tenant FKs,\nImmutable Triggers)" as PG
+}
+
+package "External Providers" {
+  [Chapa Sandbox API] as ExtChapa
+  [Firebase Cloud Messaging] as ExtFCM
+  [SMTP / Email Sandbox] as ExtEmail
+}
+
+MobHttp --> Proxy : HTTPS
+OpUI --> Proxy : HTTPS
+AdminUI --> Proxy : HTTPS
+ExtChapa --> Proxy : Signed Webhook (HTTPS)
+Proxy --> ApiLayer
+
+SvcAuth --> PG
+SvcTransport --> PG
+SvcBooking --> PG
+SvcPayment --> PG
+SvcTicket --> PG
+SvcSync --> PG
+SvcReport --> PG
+NotifWorker --> PG
+
+SvcPayment --> ExtChapa : Init / Verify / Refund
+NotifWorker --> ExtFCM : Push Alerts
+NotifWorker --> ExtEmail : Transactional Email
+@enduml

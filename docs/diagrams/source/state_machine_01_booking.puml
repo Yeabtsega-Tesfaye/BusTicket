@@ -1,0 +1,22 @@
+@startuml state_machine_01_booking
+skinparam shadowing false
+skinparam StateBackgroundColor #F8FAFC
+skinparam StateBorderColor #334155
+skinparam ArrowColor #334155
+
+title SM-01: Booking Lifecycle State Machine
+
+[*] --> PENDING_PAYMENT : createBooking() [hold active & travelers valid]
+
+PENDING_PAYMENT --> CONFIRMED : paymentVerified() [seats still held & amount == totalAmountEtb]
+PENDING_PAYMENT --> EXPIRED : holdTimeout() [nowUtc >= holdExpiresAtUtc]
+PENDING_PAYMENT --> EXPIRED : releaseHoldManually() [passenger abandons checkout]
+
+CONFIRMED --> CANCELLED : passengerCancel() [nowUtc <= departure - 24h & all tickets ACTIVE]
+CONFIRMED --> CANCELLED : operatorCancelTrip() [trip transitioned to CANCELLED]
+CONFIRMED --> COMPLETED : tripCompleted() [trip transitioned to COMPLETED]
+
+EXPIRED --> [*]
+CANCELLED --> [*]
+COMPLETED --> [*]
+@enduml

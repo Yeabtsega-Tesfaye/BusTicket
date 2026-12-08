@@ -1,0 +1,72 @@
+@startuml sequence_16_full_booking_cancellation_refund
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-16: Full-Booking Passenger Cancellation and Tiered Refund
+
+actor "Passenger" as Passenger
+participant "Flutter Android\nApp" as Flutter
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+database "PostgreSQL\nDatabase" as DB
+participant "Chapa Payment\nGateway" as Chapa
+participant "Notification Service\n(Async Queue)" as Notif
+
+Passenger -> Flutter : Tap "Cancel Booking" & confirm full cancellation (OD-009)
+activate Flutter
+Flutter -> API : POST /api/v1/bookings/{bookingId}/cancel [JWT]
+activate API
+API -> Auth : verifyJWT(JWT) & requireRole(PASSENGER)
+activate Auth
+Auth --> API : {passengerId}
+deactivate Auth
+
+critical ACID Cancellation Eligibility & Refund Creation Transaction
+  API -> DB : BEGIN
+  activate DB
+  API -> DB : SELECT booking, trip.departure_time, payment.*\nFROM bookings JOIN trips JOIN payment_transactions\nWHERE booking.id = $1 FOR UPDATE;\nSELECT id, status FROM electronic_tickets WHERE booking_id = $1 FOR UPDATE
+  DB --> API : lockedBooking, tickets[1..N], paymentRow
+
+  alt Not Owner or Booking Status != CONFIRMED
+    API -> DB : ROLLBACK
+    API --> Flutter : 403/409 Error {code: "NOT_CANCELLABLE"}
+  else Departure - 24h <= NOW() (Past Deadline — OD-004)
+    API -> DB : ROLLBACK
+    API --> Flutter : 400 Bad Request {code: "PAST_CANCELLATION_DEADLINE"}
+  else Any Linked Ticket Status == USED (BR-066)
+    API -> DB : ROLLBACK
+    API --> Flutter : 409 Conflict {code: "TICKET_ALREADY_USED"}
+  else Eligible for Full-Booking Cancellation
+    API -> API : Calculate tiered refund (OD-005):\n>= 48h -> 100% | 24h..48h -> 80%\nVerify cumulativeRefunds + amount <= payment.paid_amount (BR-049)
+    API -> DB : UPDATE bookings SET status = 'CANCELLED', cancelled_at = NOW();\nUPDATE electronic_tickets SET status = 'CANCELLED' WHERE booking_id = $1;\nUPDATE trip_seat_inventory SET status = 'AVAILABLE' WHERE booking_id = $1;\nINSERT refund_transactions (payment_id, refund_amount_etb, percentage, status='PENDING');\nINSERT audit_logs (action='BOOKING_CANCELLED_BY_PASSENGER')
+    API -> DB : COMMIT
+    DB --> API : {refundId, refundAmount, percentage}
+  end
+  deactivate DB
+end
+
+opt Cancellation Committed Above
+  alt Chapa Refund API Enabled & Succeeds
+    API -> Chapa : POST /v1/refund/{tx_ref} {amount: refundAmount, reason}
+    activate Chapa
+    Chapa --> API : 200 OK {refund_status: "completed", refund_ref}
+    deactivate Chapa
+    API -> DB : UPDATE refund_transactions SET status='COMPLETED', provider_ref=$1;\nUPDATE payment_transactions SET status = (100% ? 'REFUNDED' : 'PARTIALLY_REFUNDED');\nINSERT audit_logs (action='REFUND_COMPLETED')
+    activate DB
+    DB --> API : refundFinalized
+    deactivate DB
+  else Gateway Refund Unavailable / Manual Admin Fallback
+    API -> DB : Keep refund_transactions status = 'PENDING'\n(Surfaces in Admin Reconciliation Dashboard — UC-40)
+    activate DB
+    DB --> API : queuedForAdmin
+    deactivate DB
+  end
+
+  API ->> Notif : enqueueCancellationAndRefundNotice(passengerId, bookingRef, refundAmount, lang)
+  API --> Flutter : 200 OK {bookingStatus: "CANCELLED", refundAmountETB, refundStatus}
+  Flutter --> Passenger : Display cancelled tickets & refund confirmation (ETB)
+end
+deactivate API
+deactivate Flutter
+@enduml

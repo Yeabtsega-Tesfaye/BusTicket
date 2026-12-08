@@ -1,0 +1,76 @@
+@startuml sequence_12_online_qr_verification
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+title SD-12: Online QR Ticket Verification (Tenant-Isolated)
+
+actor "Operator Staff" as Staff
+participant "Operator Web\nDashboard" as OpUI
+participant "NestJS REST\nAPI" as API
+participant "Auth & Tenant\nGuard Service" as Auth
+participant "Ticket & Crypto\nService" as TicketSvc
+database "PostgreSQL\nDatabase" as DB
+
+Staff -> OpUI : Select assigned trip & scan QR via WebRTC\n(or enter manual ticket_id)
+activate OpUI
+OpUI -> API : POST /api/v1/trips/{tripId}/verify-ticket\n{qrPayload | ticketId} [Staff JWT]
+activate API
+API -> Auth : verifyJWT(Staff JWT) & extractAuthoritativeTenant()
+activate Auth
+Auth -> DB : SELECT status, operator_id FROM users WHERE id = sub;\nSELECT 1 FROM staff_trip_assignments\nWHERE staff_id = sub AND trip_id = $1
+activate DB
+DB --> Auth : {active: true, jwtOperatorId, assigned: true}
+deactivate DB
+Auth --> API : {staffId, jwtOperatorId} (Ignores any client operatorId)
+deactivate Auth
+
+opt QR Payload Provided (Not Manual Lookup)
+  API -> TicketSvc : verifyEd25519Signature(qrPayload, PUBLIC_KEY)
+  activate TicketSvc
+  TicketSvc --> API : signatureResult
+  deactivate TicketSvc
+end
+
+alt Invalid Signature
+  API -> DB : INSERT ticket_verification_logs (ONLINE, INVALID_SIGNATURE)
+  activate DB
+  DB --> API : logged
+  deactivate DB
+  API --> OpUI : 400 Bad Request {valid: false, code: "INVALID_SIGNATURE"}
+  OpUI --> Staff : Show red INVALID_SIGNATURE + play error tone
+else Valid Signature (or Manual ID)
+  critical ACID Single-Use Boarding Check
+    API -> DB : BEGIN
+    activate DB
+    API -> DB : SELECT id, operator_id, trip_id, status,\ntraveler_name, seat_label, used_at\nFROM electronic_tickets\nWHERE ticket_id = $1 FOR UPDATE
+    DB --> API : ticketRow
+
+    alt Ticket Not Found
+      API -> DB : INSERT ticket_verification_logs (ONLINE, NOT_FOUND)
+      API -> DB : COMMIT
+      API --> OpUI : 404 Not Found {valid: false, code: "NOT_FOUND"}
+    else ticketRow.operator_id != jwtOperatorId
+      API -> DB : INSERT ticket_verification_logs (ONLINE, WRONG_OPERATOR)
+      API -> DB : COMMIT
+      API --> OpUI : 403 Forbidden {valid: false, code: "WRONG_OPERATOR"}
+    else ticketRow.trip_id != selectedTripId
+      API -> DB : INSERT ticket_verification_logs (ONLINE, WRONG_TRIP)
+      API -> DB : COMMIT
+      API --> OpUI : 409 Conflict {valid: false, code: "WRONG_TRIP"}
+    else ticketRow.status != 'ACTIVE' (USED / CANCELLED / EXPIRED)
+      API -> DB : INSERT ticket_verification_logs (ONLINE, ticketRow.status)
+      API -> DB : COMMIT
+      API --> OpUI : 409 Conflict {valid: false, code: "ALREADY_USED|CANCELLED|EXPIRED",\noriginalUsedAt: ticketRow.used_at}
+    else ticketRow.status == 'ACTIVE'
+      API -> DB : UPDATE electronic_tickets SET status='USED', used_at=NOW();\nINSERT ticket_verification_logs (ONLINE, VALID, staffId, NOW())
+      API -> DB : COMMIT
+      API --> OpUI : 200 OK {valid: true, travelerName, seatLabel, ticketId}
+    end
+    deactivate DB
+  end
+  OpUI --> Staff : Render high-contrast VALID/INVALID banner\n+ play distinct positive/negative audio chime
+end
+deactivate API
+deactivate OpUI
+@enduml
