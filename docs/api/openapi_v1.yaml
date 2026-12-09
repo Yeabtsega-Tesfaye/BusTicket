@@ -384,6 +384,13 @@ components:
           nullable: true
         preferredLanguage:
           $ref: "#/components/schemas/LanguageCode"
+        status:
+          type: string
+          enum:
+            - PENDING_VERIFICATION
+            - ACTIVE
+            - SUSPENDED
+            - INACTIVE
         pushEnabled:
           type: boolean
         emailNotificationsEnabled:
@@ -400,6 +407,13 @@ components:
           pattern: "^(\\+251|0)[79][0-9]{8}$"
         preferredLanguage:
           $ref: "#/components/schemas/LanguageCode"
+        status:
+          type: string
+          enum:
+            - PENDING_VERIFICATION
+            - ACTIVE
+            - SUSPENDED
+            - INACTIVE
         pushEnabled:
           type: boolean
         emailNotificationsEnabled:
@@ -515,6 +529,7 @@ components:
         operatorId:
           type: string
           format: uuid
+          nullable: true
         fullName:
           type: string
         email:
@@ -1101,6 +1116,21 @@ components:
           type: string
           format: date-time
           nullable: true
+    AdminTransactionRecord:
+      allOf:
+        - $ref: "#/components/schemas/PaymentStatusResponse"
+        - type: object
+          properties:
+            operatorId:
+              type: string
+              format: uuid
+            createdAtUtc:
+              type: string
+              format: date-time
+            refunds:
+              type: array
+              items:
+                $ref: "#/components/schemas/RefundRecord"
     ChapaWebhookPayload:
       type: object
       required:
@@ -1399,9 +1429,9 @@ components:
           type: number
         refundPercentage:
           type: integer
-          enum:
-            - 80
-            - 100
+          minimum: 1
+          maximum: 100
+          description: "Refund tier percentage (default 80 or 100 per OD-005, configurable via platform_policy_configs)."
         reason:
           type: string
         status:
@@ -1522,6 +1552,34 @@ components:
           minimum: 0
           maximum: 100
           example: 80
+    UpdatePlatformPoliciesRequest:
+      type: object
+      minProperties: 1
+      properties:
+        seatHoldDurationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 60
+        maxPassengersPerBooking:
+          type: integer
+          minimum: 1
+          maximum: 5
+        bookingCutoffMinutes:
+          type: integer
+          minimum: 15
+          maximum: 360
+        cancellationDeadlineHours:
+          type: integer
+          minimum: 1
+          maximum: 168
+        fullRefundHours:
+          type: integer
+          minimum: 1
+          maximum: 336
+        partialRefundPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
     AuditLogEntry:
       type: object
       properties:
@@ -1534,6 +1592,7 @@ components:
           nullable: true
         actorRole:
           type: string
+          nullable: true
         operatorId:
           type: string
           format: uuid
@@ -1546,8 +1605,10 @@ components:
           example: Operator
         targetEntityId:
           type: string
+          nullable: true
         ipAddress:
           type: string
+          nullable: true
         metadata:
           type: object
           additionalProperties: true
@@ -3414,7 +3475,9 @@ paths:
                     type: string
                     example: CANCELLED
                   refund:
-                    $ref: "#/components/schemas/RefundRecord"
+                    allOf:
+                      - $ref: "#/components/schemas/RefundRecord"
+                    nullable: true
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3975,7 +4038,7 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: "#/components/schemas/PaymentStatusResponse"
+                      $ref: "#/components/schemas/AdminTransactionRecord"
                   pagination:
                     $ref: "#/components/schemas/PaginationMeta"
         "401":
@@ -4013,7 +4076,7 @@ paths:
         content:
           "application/json":
             schema:
-              $ref: "#/components/schemas/PlatformPolicies"
+              $ref: "#/components/schemas/UpdatePlatformPoliciesRequest"
       responses:
         "200":
           description: "Policies updated."

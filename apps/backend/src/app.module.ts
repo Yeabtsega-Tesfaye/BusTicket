@@ -19,6 +19,8 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { OperatorsModule } from './modules/operators/operators.module';
 import { PassengersModule } from './modules/passengers/passengers.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { RefundsModule } from './modules/refunds/refunds.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { RoutesModule } from './modules/routes/routes.module';
 import { StaffModule } from './modules/staff/staff.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
@@ -50,6 +52,8 @@ import { VerificationModule } from './modules/verification/verification.module';
     NotificationsModule,
     PaymentsModule,
     VerificationModule,
+    RefundsModule,
+    ReportsModule,
   ],
   providers: [
     {

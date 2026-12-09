@@ -416,7 +416,7 @@ CREATE TABLE refund_transactions (
         FOREIGN KEY (payment_id, booking_id, operator_id)
         REFERENCES payment_transactions(id, booking_id, operator_id) ON DELETE RESTRICT,
     CONSTRAINT chk_refund_amount CHECK (amount_etb > 0),
-    CONSTRAINT chk_refund_tier CHECK (refund_percent IN (80, 100))
+    CONSTRAINT chk_refund_tier CHECK (refund_percent BETWEEN 1 AND 100)
 );
 
 -- ============================================================================
