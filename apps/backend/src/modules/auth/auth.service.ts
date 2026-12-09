@@ -566,6 +566,19 @@ export class AuthService {
   }
 
   private assertLoginEligibility(user: UserAuthRow): void {
+    // BR-004 blocks PENDING_APPROVAL/REJECTED operators before account verification checks; BR-008 allows SUSPENDED operator fulfillment logins.
+    if (
+      (user.role === 'OPERATOR_MANAGER' || user.role === 'OPERATOR_STAFF') &&
+      (user.operator_status === 'PENDING_APPROVAL' ||
+        user.operator_status === 'REJECTED')
+    ) {
+      throw new DomainException(
+        HttpStatus.FORBIDDEN,
+        'OPERATOR_NOT_APPROVED',
+        'Operator onboarding application is not approved.',
+      );
+    }
+
     if (user.status === 'PENDING_VERIFICATION') {
       throw new DomainException(
         HttpStatus.FORBIDDEN,
@@ -585,19 +598,6 @@ export class AuthService {
         HttpStatus.FORBIDDEN,
         'ACCOUNT_INACTIVE',
         'User account is inactive.',
-      );
-    }
-
-    // BR-004 blocks PENDING_APPROVAL/REJECTED operators; BR-008 allows SUSPENDED operator fulfillment logins.
-    if (
-      (user.role === 'OPERATOR_MANAGER' || user.role === 'OPERATOR_STAFF') &&
-      (user.operator_status === 'PENDING_APPROVAL' ||
-        user.operator_status === 'REJECTED')
-    ) {
-      throw new DomainException(
-        HttpStatus.FORBIDDEN,
-        'OPERATOR_NOT_APPROVED',
-        'Operator onboarding application is not approved.',
       );
     }
   }

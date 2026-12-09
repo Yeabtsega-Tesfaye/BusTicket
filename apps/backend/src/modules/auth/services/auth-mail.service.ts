@@ -66,6 +66,26 @@ export class AuthMailService {
     await this.dispatchSafe(params.toEmail, subject, text);
   }
 
+  /**
+   * Sends an operator onboarding approval or rejection decision email asynchronously (SD-18, BR-069).
+   */
+  async sendOperatorDecisionEmail(params: {
+    toEmail: string;
+    legalName: string;
+    decision: 'APPROVE' | 'REJECT';
+    rejectionReason?: string;
+  }): Promise<void> {
+    const approved = params.decision === 'APPROVE';
+    const subject = approved
+      ? `BusTicket Ethiopia — Operator Application Approved (${params.legalName})`
+      : `BusTicket Ethiopia — Operator Application Decision (${params.legalName})`;
+    const text = approved
+      ? `Congratulations! Your operator registration for ${params.legalName} has been approved. Your Operator Manager account is now active.`
+      : `Your operator registration for ${params.legalName} was rejected. Reason: ${params.rejectionReason ?? 'Not provided.'}`;
+
+    await this.dispatchSafe(params.toEmail, subject, text);
+  }
+
   private async dispatchSafe(
     to: string,
     subject: string,

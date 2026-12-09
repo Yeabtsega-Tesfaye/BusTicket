@@ -1,5 +1,6 @@
 import {
   normalizeEmail,
+  normalizeEthiopianContactPhone,
   normalizeEthiopianPhone,
   normalizeIdentifier,
 } from '../src/modules/auth/utils/identifier.util';
@@ -11,10 +12,11 @@ describe('identifier.util', () => {
     );
   });
 
-  it('normalizes Ethiopian mobile formats (09/07 and +251) to E.164', () => {
+  it('normalizes Ethiopian mobile and office formats (01/07/09 and +251) to E.164', () => {
     expect(normalizeEthiopianPhone('0911223344')).toBe('+251911223344');
     expect(normalizeEthiopianPhone('0712345678')).toBe('+251712345678');
     expect(normalizeEthiopianPhone('+251911223344')).toBe('+251911223344');
+    expect(normalizeEthiopianContactPhone('0115512345')).toBe('+251115512345');
   });
 
   it('detects phone vs email identifiers accurately', () => {

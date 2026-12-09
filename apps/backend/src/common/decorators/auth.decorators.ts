@@ -9,6 +9,7 @@ import type { RequestWithId } from '../middleware/request-id.middleware';
 export const IS_PUBLIC_KEY = 'bte:isPublic';
 export const ROLES_KEY = 'bte:roles';
 export const TENANT_SCOPED_KEY = 'bte:tenantScoped';
+export const APPROVED_OPERATOR_KEY = 'bte:requireApprovedOperator';
 
 export interface AuthenticatedUser {
   sub: string;
@@ -36,6 +37,12 @@ export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);
  * Enforces multi-operator tenant isolation from the verified JWT operatorId (BR-005).
  */
 export const TenantScoped = () => SetMetadata(TENANT_SCOPED_KEY, true);
+
+/**
+ * Blocks SUSPENDED or unapproved operators from mutating fleet, route, or trip state (BR-004, BR-008).
+ */
+export const RequireApprovedOperator = () =>
+  SetMetadata(APPROVED_OPERATOR_KEY, true);
 
 /**
  * Injects the authenticated user claims bound by JwtAuthGuard.

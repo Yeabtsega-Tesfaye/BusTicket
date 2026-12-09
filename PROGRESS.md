@@ -16,7 +16,7 @@
   - Scope: `/auth/*` (8 endpoints), Argon2id/bcrypt, JWT (15m) + rotated refresh tokens, rate limiting, `RolesGuard`, `TenantIsolationGuard`, append-only `AuditLogService`.
   - Gate: Auth, refresh rotation, staff token revocation (`FR-018`), rate-limit audit, and cross-tenant `403` integration tests pass.
 
-- [ ] **Slice 2 (`feat/operator-fleet`) — Locations, Operators, Staff, Buses & Direct Routes**
+- [x] **Slice 2 (`feat/operator-fleet`) — Locations, Operators, Staff, Buses & Direct Routes**
   - Scope: Bilingual `/locations` & `/admin/locations`, `/operators/register`, `/admin/operators/*`, `/operator/profile`, `/operator/staff*`, `/operator/buses*` + seat layout immutability, `/operator/routes*`.
   - Gate: Operator approval gating (`BR-004`), direct route uniqueness (`BR-014`/`BR-015`), and tenant isolation tests pass.
 
@@ -57,10 +57,11 @@
 |---|---|---|---|
 | 2026-12-08 | Slice 0 | `docs/database/physical_postgresql_schema.sql`, `docs/database/database_design_specification.md`, `docs/api/openapi_v1.yaml`, `docs/architecture/software_architecture_design_specification.md` | Reconciled schema/OpenAPI mismatches (`locations` `terminal_name_en`/`terminal_name_am`, `operators.headquarters_address`, `notification_records.read_at_utc`, `bus_seat_templates.position_type`, `buses.grid_rows`/`grid_columns` & capacity `10..80`, `seat_holds.status`, `bookings.cancellation_reason`, `idempotency_keys`, lowercase `'en'`/`'am'`, `user_status` `INACTIVE`, `offline_sync_status` `REJECTED`, `id_reference` `VARCHAR(64)`, `gateway_refund_ref` `VARCHAR(120)` + `admin_note`, `PlatformPolicies` `1..5` pax + refund tier fields, `trip_seat_inventory.seat_template_id` `ON DELETE SET NULL`, `WRONG_OPERATOR` nullable `ticket_id`, and `trg_enforce_refund_ceiling` update order). Updated `ADR-06` to `pg` + `Kysely` + ordered raw `.sql` migrations (`database/migrations/0001_initial_schema.sql`), synced SAD Section 3 routes & Section 9 monorepo layout (`apps/backend`, `apps/web`, `apps/mobile`, `npm`), and fixed table/enum counts (`26` tables, `20` enums). |
 | 2026-12-08 | Slice 1 | `database/migrations/0002_auth_rbac_hardening.sql`, `docs/database/physical_postgresql_schema.sql`, `docs/database/database_design_specification.md`, `docs/design/uml_sequence_diagram_design_specification.md`, `docs/api/rest_api_design_specification.md` | Added `verification_tokens.attempt_count` (`>= 0`), `refresh_tokens.token_family_id`, and active partial indexes (`idx_refresh_tokens_active_user`, `idx_verification_tokens_user_purpose`). Synced `SD-02` (`refresh_tokens`, `revoked_at_utc`, `sequence_02_user_login_token_refresh.puml`) and documented `BR-004` vs `BR-008` policy (`PENDING_APPROVAL`/`REJECTED` operators blocked at login/refresh; `SUSPENDED` operators permitted login/refresh for pre-confirmed fulfillment while blocked from new trip creation/publishing in Slices 2–3). |
+| 2026-12-09 | Slice 2 | `apps/backend/src/modules/auth/auth.service.ts`, `apps/backend/src/common/guards/jwt-auth.guard.ts`, `PROGRESS.md` | Checked `OPERATOR_NOT_APPROVED` (`BR-004`) before `PENDING_VERIFICATION` (`ACCOUNT_NOT_VERIFIED`) so dormant operator managers report `403 OPERATOR_NOT_APPROVED` prior to admin approval. Deferred `/operator/trips/{tripId}/staff-assignments*` to Slice 3 (`TripsModule`) where trips can be scheduled. |
 
 ---
 
 ## Active Handoff Notes
-- **Current Slice:** Slice 1 complete on `feat/auth-rbac`; next is **Slice 2 (`feat/operator-fleet`)**.
-- **Next Action:** Run the Challenge-First workflow for Slice 2 (locations, operator onboarding/approval, staff management, buses & seat layout immutability, direct routes).
+- **Current Slice:** Slice 2 complete on `feat/operator-fleet`; next is **Slice 3 (`feat/trips-search`)**.
+- **Next Action:** Run the Challenge-First workflow for Slice 3 (`/operator/trips*` creation with bus overlap lock, publish, reschedule/compatible bus swap, cancel cascade, manifest, `/operator/trips/{tripId}/staff-assignments*`, `/trips/search`, and `/trips/{tripId}/seats`).
 - **Known Blockers:** Confirm Chapa Sandbox API keys and SMTP/FCM sandbox credentials before Slice 5.

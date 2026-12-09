@@ -1,4 +1,5 @@
 export const ETHIOPIAN_PHONE_REGEX = /^(\+251|0)[79][0-9]{8}$/;
+export const ETHIOPIAN_CONTACT_PHONE_REGEX = /^(\+251|0)[179][0-9]{8}$/;
 
 /**
  * Normalizes an email address to lowercase trimmed canonical form.
@@ -8,14 +9,21 @@ export function normalizeEmail(email: string): string {
 }
 
 /**
- * Normalizes an Ethiopian mobile number (09.../07... or +2519.../+2517...) to E.164 (+251...).
+ * Normalizes an Ethiopian mobile or landline number (01.../07.../09... or +251...) to E.164 (+251...).
  */
-export function normalizeEthiopianPhone(phone: string): string {
+export function normalizeEthiopianContactPhone(phone: string): string {
   const trimmed = phone.trim();
   if (trimmed.startsWith('0') && trimmed.length === 10) {
     return `+251${trimmed.slice(1)}`;
   }
   return trimmed;
+}
+
+/**
+ * Normalizes an Ethiopian mobile number (09.../07... or +2519.../+2517...) to E.164 (+251...).
+ */
+export function normalizeEthiopianPhone(phone: string): string {
+  return normalizeEthiopianContactPhone(phone);
 }
 
 export type NormalizedIdentifier =

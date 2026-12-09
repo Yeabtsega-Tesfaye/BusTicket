@@ -1,14 +1,21 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { ApprovedOperatorGuard } from './common/guards/approved-operator.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { TenantIsolationGuard } from './common/guards/tenant-isolation.guard';
 import { validateEnv } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { BusesModule } from './modules/buses/buses.module';
+import { LocationsModule } from './modules/locations/locations.module';
+import { OperatorsModule } from './modules/operators/operators.module';
+import { RoutesModule } from './modules/routes/routes.module';
+import { StaffModule } from './modules/staff/staff.module';
 
 @Module({
   imports: [
@@ -21,6 +28,12 @@ import { AuthModule } from './modules/auth/auth.module';
     AuditModule,
     AuthModule,
     HealthModule,
+    LocationsModule,
+    OperatorsModule,
+    AdminModule,
+    StaffModule,
+    BusesModule,
+    RoutesModule,
   ],
   providers: [
     {
@@ -34,6 +47,10 @@ import { AuthModule } from './modules/auth/auth.module';
     {
       provide: APP_GUARD,
       useClass: TenantIsolationGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ApprovedOperatorGuard,
     },
   ],
 })

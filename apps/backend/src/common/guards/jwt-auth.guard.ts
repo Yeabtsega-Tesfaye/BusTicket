@@ -68,6 +68,19 @@ export class JwtAuthGuard implements CanActivate {
       );
     }
 
+    if (
+      (userRecord.role === 'OPERATOR_MANAGER' ||
+        userRecord.role === 'OPERATOR_STAFF') &&
+      (userRecord.operator_status === 'PENDING_APPROVAL' ||
+        userRecord.operator_status === 'REJECTED')
+    ) {
+      throw new DomainException(
+        HttpStatus.FORBIDDEN,
+        'OPERATOR_NOT_APPROVED',
+        'Operator onboarding application is not approved.',
+      );
+    }
+
     if (userRecord.status !== 'ACTIVE') {
       const code =
         userRecord.status === 'SUSPENDED'
@@ -79,19 +92,6 @@ export class JwtAuthGuard implements CanActivate {
         HttpStatus.FORBIDDEN,
         code,
         'User account is not active.',
-      );
-    }
-
-    if (
-      (userRecord.role === 'OPERATOR_MANAGER' ||
-        userRecord.role === 'OPERATOR_STAFF') &&
-      (userRecord.operator_status === 'PENDING_APPROVAL' ||
-        userRecord.operator_status === 'REJECTED')
-    ) {
-      throw new DomainException(
-        HttpStatus.FORBIDDEN,
-        'OPERATOR_NOT_APPROVED',
-        'Operator onboarding application is not approved.',
       );
     }
 

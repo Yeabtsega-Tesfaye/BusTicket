@@ -17,6 +17,6 @@ import { TokenService } from './services/token.service';
     AuthMailService,
     AuthRateLimitService,
   ],
-  exports: [TokenService, PasswordHashService],
+  exports: [TokenService, PasswordHashService, AuthMailService],
 })
 export class AuthModule {}
