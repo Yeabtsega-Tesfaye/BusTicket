@@ -28,7 +28,7 @@
   - Scope: `/trips/{id}/holds`, `/holds/{id}`, expired-hold scheduler (`<= 60s`), `/bookings`, `/bookings/{id}`, `/passengers/me*`.
   - Gate: **100-concurrent-request seat-hold test passes (`NFR-027`: 1 success, 99 `409 Conflict`, zero partial holds).**
 
-- [ ] **Slice 5 (`feat/payments-tickets`) — Chapa Sandbox Payments, Ed25519 QR Tickets & Notifications**
+- [x] **Slice 5 (`feat/payments-tickets`) — Chapa Sandbox Payments, Ed25519 QR Tickets & Notifications**
   - Scope: `/payments/initiate`, `/payments/{txRef}/status`, `/webhooks/chapa`, `/bookings/{id}/tickets`, `/tickets/{id}`, async FCM + Email queue with 3x retries, `/notifications*`.
   - Gate: **10x duplicate webhook idempotency test (`NFR-012`), late-payment `RECONCILIATION_REQUIRED` test (`FR-061`), and Ed25519 signature verification test pass.**
 
@@ -60,10 +60,11 @@
 | 2026-12-09 | Slice 2 | `apps/backend/src/modules/auth/auth.service.ts`, `apps/backend/src/common/guards/jwt-auth.guard.ts`, `PROGRESS.md` | Checked `OPERATOR_NOT_APPROVED` (`BR-004`) before `PENDING_VERIFICATION` (`ACCOUNT_NOT_VERIFIED`) so dormant operator managers report `403 OPERATOR_NOT_APPROVED` prior to admin approval. Deferred `/operator/trips/{tripId}/staff-assignments*` to Slice 3 (`TripsModule`) where trips can be scheduled. |
 | 2026-12-09 | Slice 3 | `docs/api/openapi_v1.yaml`, `PROGRESS.md` | Marked `seatLabel` and `state` as `nullable: true` in `TripSeatAvailabilityResponse.seats.items.properties` so non-`SEAT` grid cells (`AISLE`, `DRIVER`, `DOOR`, `EMPTY`) accurately return `null` values in `/trips/{tripId}/seats`. Implemented deferred `/operator/trips/{tripId}/staff-assignments*` alongside `TripsModule` with EAT (`UTC+03:00`) date boundary filtering, GiST overlap enforcement (`23P01`), compatible bus-swap seat remapping, cancellation cascade + 100% refunds, and EN/AM TalkBack labels. |
 | 2026-12-09 | Slice 4 | `database/migrations/0003_seat_holds_labels.sql`, `docs/database/physical_postgresql_schema.sql`, `docs/database/database_design_specification.md`, `docs/api/openapi_v1.yaml`, `apps/backend/src/database/database.types.ts` | Added `seat_holds.seat_labels TEXT[] NOT NULL DEFAULT '{}'` so `GET /holds/{holdId}` preserves held seat labels after expiration/manual release frees inventory. Marked `PassengerProfile.email`/`phone` as `nullable: true` and added `idReference` (`nullable: true`) to `BookingDetail.travelers[]`. Implemented zero-dependency `HoldExpirationService` scheduler (`<= 60s` interval) + `expireSeatHoldsByIds` helper transitioning abandoned/expired `PENDING_PAYMENT` bookings to `EXPIRED` and deactivating `booking_passengers.is_active_allocation = FALSE` (`SM-01`). |
+| 2026-12-09 | Slice 5 | `database/migrations/0004_notification_backoff.sql`, `docs/database/physical_postgresql_schema.sql`, `docs/database/database_design_specification.md`, `apps/backend/src/database/database.types.ts`, `apps/backend/src/main.ts`, `.env.example` | Added `notification_records.next_attempt_at_utc` + partial index `idx_notifications_due_queue` for crash-safe 3x exponential-backoff delivery retries obeying `chk_notification_retry_bounds`. Enabled `{ rawBody: true }` in `NestFactory.create` for constant-time `x-chapa-signature` HMAC-SHA256 verification. Added lock-free Chapa S2S `/verify` settlement, Ed25519 QR e-ticket generation, and late-payment `RECONCILIATION_REQUIRED` + 100% refund queueing. |
 
 ---
 
 ## Active Handoff Notes
-- **Current Slice:** Slice 4 complete on `feat/holds-bookings`; next is **Slice 5 (`feat/payments-tickets`)**.
-- **Next Action:** Run the Challenge-First workflow for Slice 5 (`/payments/initiate`, `/payments/{txRef}/status`, `/webhooks/chapa` HMAC + S2S verify, `/bookings/{id}/tickets` Ed25519 QR signatures, `/tickets/{id}`, async FCM + Email queue, `/notifications*`, 10x duplicate webhook idempotency `NFR-012`, and late-payment `RECONCILIATION_REQUIRED` `FR-061`).
-- **Known Blockers:** Confirm Chapa Sandbox API keys and SMTP/FCM sandbox credentials before Slice 5.
+- **Current Slice:** Slice 5 complete on `feat/payments-tickets`; next is **Slice 6 (`feat/qr-offline-sync`)**.
+- **Next Action:** Run the Challenge-First workflow for Slice 6 (`/verification/*` QR + manual ticket ID verification, `/offline/trips/{id}/package` minimized PII + public key, `/offline/sync-logs` 10x idempotency + conflict detection, and `/operator/sync-conflicts*`).
+- **Known Blockers:** Optional live Chapa Sandbox / Firebase keys can be populated in `.env` (`CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`, `ED25519_*_PEM`, `FCM_PROJECT_ID`, `FCM_ACCESS_TOKEN`) prior to manual E2E sandbox smoke testing or Slice 8/9 integrations.

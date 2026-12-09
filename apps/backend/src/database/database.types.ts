@@ -415,6 +415,7 @@ export interface NotificationRecordsTable {
   body: string;
   delivery_status: Generated<NotificationStatus>;
   retry_count: Generated<number>;
+  next_attempt_at_utc: Generated<Date>;
   last_error: string | null;
   read_at_utc: NullableTimestampColumn;
   created_at_utc: TimestampColumn;

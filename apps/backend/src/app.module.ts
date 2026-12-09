@@ -12,14 +12,17 @@ import { AdminModule } from './modules/admin/admin.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BusesModule } from './modules/buses/buses.module';
-import { LocationsModule } from './modules/locations/locations.module';
-import { OperatorsModule } from './modules/operators/operators.module';
-import { PassengersModule } from './modules/passengers/passengers.module';
-import { RoutesModule } from './modules/routes/routes.module';
-import { StaffModule } from './modules/staff/staff.module';
-import { TripsModule } from './modules/trips/trips.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
 import { HoldsModule } from './modules/holds/holds.module';
+import { LocationsModule } from './modules/locations/locations.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { OperatorsModule } from './modules/operators/operators.module';
+import { PassengersModule } from './modules/passengers/passengers.module';
+import { PaymentsModule } from './modules/payments/payments.module';
+import { RoutesModule } from './modules/routes/routes.module';
+import { StaffModule } from './modules/staff/staff.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
+import { TripsModule } from './modules/trips/trips.module';
 
 @Module({
   imports: [
@@ -42,6 +45,9 @@ import { HoldsModule } from './modules/holds/holds.module';
     HoldsModule,
     BookingsModule,
     PassengersModule,
+    TicketsModule,
+    NotificationsModule,
+    PaymentsModule,
   ],
   providers: [
     {

@@ -11,6 +11,15 @@ export interface AppEnvironment {
   SMTP_PORT: number;
   SMTP_FROM: string;
   HOLD_SWEEP_INTERVAL_MS: number;
+  ED25519_PRIVATE_KEY_PEM: string;
+  ED25519_PUBLIC_KEY_PEM: string;
+  CHAPA_BASE_URL: string;
+  CHAPA_SECRET_KEY: string;
+  CHAPA_WEBHOOK_SECRET: string;
+  FCM_PROJECT_ID: string;
+  FCM_ACCESS_TOKEN: string;
+  NOTIFICATION_WORKER_INTERVAL_MS: number;
+  NOTIFICATION_RETRY_BASE_SECONDS: number;
 }
 
 function formatUnknownValue(value: unknown): string {
@@ -30,6 +39,21 @@ function readStringEnv(value: unknown, fallback: string): string {
     return trimmed.length > 0 ? trimmed : fallback;
   }
   return fallback;
+}
+
+function resolveProductionRequiredString(
+  rawValue: unknown,
+  nodeEnv: AppEnvironment['NODE_ENV'],
+  devFallback: string,
+  fieldName: string,
+): string {
+  if (typeof rawValue === 'string' && rawValue.trim().length > 0) {
+    return rawValue.trim();
+  }
+  if (nodeEnv === 'production') {
+    throw new Error(`${fieldName} must be configured in production.`);
+  }
+  return devFallback;
 }
 
 function parseIntegerInRange(
@@ -160,6 +184,50 @@ export function validateEnv(config: Record<string, unknown>): AppEnvironment {
       1000,
       60000,
       'HOLD_SWEEP_INTERVAL_MS',
+    ),
+    ED25519_PRIVATE_KEY_PEM: resolveProductionRequiredString(
+      config.ED25519_PRIVATE_KEY_PEM,
+      rawNodeEnv,
+      '',
+      'ED25519_PRIVATE_KEY_PEM',
+    ),
+    ED25519_PUBLIC_KEY_PEM: resolveProductionRequiredString(
+      config.ED25519_PUBLIC_KEY_PEM,
+      rawNodeEnv,
+      '',
+      'ED25519_PUBLIC_KEY_PEM',
+    ),
+    CHAPA_BASE_URL: readStringEnv(
+      config.CHAPA_BASE_URL,
+      'https://api.chapa.co/v1',
+    ),
+    CHAPA_SECRET_KEY: resolveProductionRequiredString(
+      config.CHAPA_SECRET_KEY,
+      rawNodeEnv,
+      '',
+      'CHAPA_SECRET_KEY',
+    ),
+    CHAPA_WEBHOOK_SECRET: resolveProductionRequiredString(
+      config.CHAPA_WEBHOOK_SECRET,
+      rawNodeEnv,
+      'dev-chapa-webhook-secret-change-in-production',
+      'CHAPA_WEBHOOK_SECRET',
+    ),
+    FCM_PROJECT_ID: readStringEnv(config.FCM_PROJECT_ID, ''),
+    FCM_ACCESS_TOKEN: readStringEnv(config.FCM_ACCESS_TOKEN, ''),
+    NOTIFICATION_WORKER_INTERVAL_MS: parseIntegerInRange(
+      config.NOTIFICATION_WORKER_INTERVAL_MS,
+      5000,
+      1000,
+      60000,
+      'NOTIFICATION_WORKER_INTERVAL_MS',
+    ),
+    NOTIFICATION_RETRY_BASE_SECONDS: parseIntegerInRange(
+      config.NOTIFICATION_RETRY_BASE_SECONDS,
+      10,
+      1,
+      300,
+      'NOTIFICATION_RETRY_BASE_SECONDS',
     ),
   };
 }

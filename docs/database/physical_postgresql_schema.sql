@@ -551,6 +551,7 @@ CREATE TABLE notification_records (
     body                    TEXT                 NOT NULL,
     delivery_status         notification_status  NOT NULL DEFAULT 'QUEUED',
     retry_count             SMALLINT             NOT NULL DEFAULT 0,
+    next_attempt_at_utc     TIMESTAMPTZ          NOT NULL DEFAULT NOW(),
     last_error              TEXT,
     read_at_utc             TIMESTAMPTZ,
     created_at_utc          TIMESTAMPTZ          NOT NULL DEFAULT NOW(),

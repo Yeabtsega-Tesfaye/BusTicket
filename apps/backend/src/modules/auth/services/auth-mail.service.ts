@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
+import { createSmtpMailer } from '../../../common/utils/smtp-mailer.util';
 import type { LanguageCode } from '../../../database/database.types';
 
 /**
@@ -13,17 +13,10 @@ export class AuthMailService {
   private readonly transporter: Transporter;
   private readonly fromAddress: string;
 
-  constructor(private readonly configService: ConfigService) {
-    const host = this.configService.get<string>('SMTP_HOST') ?? 'localhost';
-    const port = this.configService.get<number>('SMTP_PORT') ?? 1025;
-    this.fromAddress =
-      this.configService.get<string>('SMTP_FROM') ?? 'no-reply@busticket.local';
-
-    this.transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: false,
-    });
+  constructor(configService: ConfigService) {
+    const mailer = createSmtpMailer(configService);
+    this.transporter = mailer.transporter;
+    this.fromAddress = mailer.fromAddress;
   }
 
   /**
