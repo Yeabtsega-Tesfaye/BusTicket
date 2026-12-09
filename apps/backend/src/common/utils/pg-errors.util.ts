@@ -29,3 +29,21 @@ export function isPgForeignKeyViolation(error: unknown): boolean {
   }
   return (error as PgErrorLike).code === '23503';
 }
+
+/**
+ * Checks whether an error is a PostgreSQL exclusion constraint violation (SQLSTATE 23P01),
+ * e.g. overlapping bus trip schedules enforced by `excl_bus_no_overlapping_trips`.
+ */
+export function isPgExclusionViolation(
+  error: unknown,
+  constraintName?: string,
+): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const pgErr = error as PgErrorLike;
+  if (pgErr.code !== '23P01') {
+    return false;
+  }
+  return constraintName ? pgErr.constraint === constraintName : true;
+}

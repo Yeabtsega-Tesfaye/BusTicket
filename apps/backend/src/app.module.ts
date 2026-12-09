@@ -16,6 +16,7 @@ import { LocationsModule } from './modules/locations/locations.module';
 import { OperatorsModule } from './modules/operators/operators.module';
 import { RoutesModule } from './modules/routes/routes.module';
 import { StaffModule } from './modules/staff/staff.module';
+import { TripsModule } from './modules/trips/trips.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { StaffModule } from './modules/staff/staff.module';
     StaffModule,
     BusesModule,
     RoutesModule,
+    TripsModule,
   ],
   providers: [
     {

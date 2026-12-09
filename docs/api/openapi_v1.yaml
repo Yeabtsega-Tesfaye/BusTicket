@@ -874,6 +874,7 @@ components:
             properties:
               seatLabel:
                 type: string
+                nullable: true
                 example: 2A
               rowNumber:
                 type: integer
@@ -895,7 +896,12 @@ components:
                   - MIDDLE
                 nullable: true
               state:
-                $ref: "#/components/schemas/SeatState"
+                type: string
+                enum:
+                  - AVAILABLE
+                  - HELD
+                  - BOOKED
+                nullable: true
               accessibilityLabelEn:
                 type: string
                 example: "Row 2, Seat 2A, Window, Available"
