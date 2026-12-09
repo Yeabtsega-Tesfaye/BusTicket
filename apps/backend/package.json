@@ -16,7 +16,8 @@
     "test:cov": "jest --coverage",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "test:integration": "jest --config ./test/jest-integration.json",
-    "db:migrate": "tsx src/database/migrate.ts"
+    "db:migrate": "tsx src/database/migrate.ts",
+    "db:seed:dev": "tsx src/database/seed-dev.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.12",
