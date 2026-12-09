@@ -23,6 +23,7 @@ import { RoutesModule } from './modules/routes/routes.module';
 import { StaffModule } from './modules/staff/staff.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
 import { TripsModule } from './modules/trips/trips.module';
+import { VerificationModule } from './modules/verification/verification.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { TripsModule } from './modules/trips/trips.module';
     TicketsModule,
     NotificationsModule,
     PaymentsModule,
+    VerificationModule,
   ],
   providers: [
     {

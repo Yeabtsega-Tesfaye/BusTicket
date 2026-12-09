@@ -1321,6 +1321,7 @@ components:
                   - DUPLICATE_CONFLICT
                   - CANCELLED_CONFLICT
                   - REJECTED
+                  - RESOLVED
               conflictId:
                 type: string
                 format: uuid
