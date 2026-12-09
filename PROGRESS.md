@@ -24,7 +24,7 @@
   - Scope: `/operator/trips*` (create with bus overlap lock, publish, reschedule/compatible bus swap, cancel cascade, manifest), `/trips/search` (1h cutoff), `/trips/{id}/seats` (with EN/AM TalkBack labels).
   - Gate: Bus overlap `409` test, 1h cutoff exclusion test, and TalkBack label payload test pass.
 
-- [ ] **Slice 4 (`feat/holds-bookings`) — Atomic Seat Holds & Multi-Passenger Bookings**
+- [x] **Slice 4 (`feat/holds-bookings`) — Atomic Seat Holds & Multi-Passenger Bookings**
   - Scope: `/trips/{id}/holds`, `/holds/{id}`, expired-hold scheduler (`<= 60s`), `/bookings`, `/bookings/{id}`, `/passengers/me*`.
   - Gate: **100-concurrent-request seat-hold test passes (`NFR-027`: 1 success, 99 `409 Conflict`, zero partial holds).**
 
@@ -59,10 +59,11 @@
 | 2026-12-08 | Slice 1 | `database/migrations/0002_auth_rbac_hardening.sql`, `docs/database/physical_postgresql_schema.sql`, `docs/database/database_design_specification.md`, `docs/design/uml_sequence_diagram_design_specification.md`, `docs/api/rest_api_design_specification.md` | Added `verification_tokens.attempt_count` (`>= 0`), `refresh_tokens.token_family_id`, and active partial indexes (`idx_refresh_tokens_active_user`, `idx_verification_tokens_user_purpose`). Synced `SD-02` (`refresh_tokens`, `revoked_at_utc`, `sequence_02_user_login_token_refresh.puml`) and documented `BR-004` vs `BR-008` policy (`PENDING_APPROVAL`/`REJECTED` operators blocked at login/refresh; `SUSPENDED` operators permitted login/refresh for pre-confirmed fulfillment while blocked from new trip creation/publishing in Slices 2–3). |
 | 2026-12-09 | Slice 2 | `apps/backend/src/modules/auth/auth.service.ts`, `apps/backend/src/common/guards/jwt-auth.guard.ts`, `PROGRESS.md` | Checked `OPERATOR_NOT_APPROVED` (`BR-004`) before `PENDING_VERIFICATION` (`ACCOUNT_NOT_VERIFIED`) so dormant operator managers report `403 OPERATOR_NOT_APPROVED` prior to admin approval. Deferred `/operator/trips/{tripId}/staff-assignments*` to Slice 3 (`TripsModule`) where trips can be scheduled. |
 | 2026-12-09 | Slice 3 | `docs/api/openapi_v1.yaml`, `PROGRESS.md` | Marked `seatLabel` and `state` as `nullable: true` in `TripSeatAvailabilityResponse.seats.items.properties` so non-`SEAT` grid cells (`AISLE`, `DRIVER`, `DOOR`, `EMPTY`) accurately return `null` values in `/trips/{tripId}/seats`. Implemented deferred `/operator/trips/{tripId}/staff-assignments*` alongside `TripsModule` with EAT (`UTC+03:00`) date boundary filtering, GiST overlap enforcement (`23P01`), compatible bus-swap seat remapping, cancellation cascade + 100% refunds, and EN/AM TalkBack labels. |
+| 2026-12-09 | Slice 4 | `database/migrations/0003_seat_holds_labels.sql`, `docs/database/physical_postgresql_schema.sql`, `docs/database/database_design_specification.md`, `docs/api/openapi_v1.yaml`, `apps/backend/src/database/database.types.ts` | Added `seat_holds.seat_labels TEXT[] NOT NULL DEFAULT '{}'` so `GET /holds/{holdId}` preserves held seat labels after expiration/manual release frees inventory. Marked `PassengerProfile.email`/`phone` as `nullable: true` and added `idReference` (`nullable: true`) to `BookingDetail.travelers[]`. Implemented zero-dependency `HoldExpirationService` scheduler (`<= 60s` interval) + `expireSeatHoldsByIds` helper transitioning abandoned/expired `PENDING_PAYMENT` bookings to `EXPIRED` and deactivating `booking_passengers.is_active_allocation = FALSE` (`SM-01`). |
 
 ---
 
 ## Active Handoff Notes
-- **Current Slice:** Slice 3 complete on `feat/trips-search`; next is **Slice 4 (`feat/holds-bookings`)**.
-- **Next Action:** Run the Challenge-First workflow for Slice 4 (`/trips/{id}/holds`, `/holds/{id}`, expired-hold scheduler `<= 60s`, `/bookings`, `/bookings/{id}`, `/passengers/me*`, and the 100-concurrent-request seat-hold test `NFR-027`).
+- **Current Slice:** Slice 4 complete on `feat/holds-bookings`; next is **Slice 5 (`feat/payments-tickets`)**.
+- **Next Action:** Run the Challenge-First workflow for Slice 5 (`/payments/initiate`, `/payments/{txRef}/status`, `/webhooks/chapa` HMAC + S2S verify, `/bookings/{id}/tickets` Ed25519 QR signatures, `/tickets/{id}`, async FCM + Email queue, `/notifications*`, 10x duplicate webhook idempotency `NFR-012`, and late-payment `RECONCILIATION_REQUIRED` `FR-061`).
 - **Known Blockers:** Confirm Chapa Sandbox API keys and SMTP/FCM sandbox credentials before Slice 5.

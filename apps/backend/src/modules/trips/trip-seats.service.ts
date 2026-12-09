@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { PlatformPolicyService } from '../../common/services/platform-policy.service';
+import { expireSeatHoldsByIds } from '../../common/utils/hold-cleanup.util';
 import { DatabaseService } from '../../database/database.service';
 import type { SeatStatus } from '../../database/database.types';
 import type {
@@ -70,13 +71,21 @@ export class TripSeatsService {
     return this.databaseService.withTransaction(async (trx) => {
       const now = new Date();
 
-      await trx
-        .updateTable('seat_holds')
-        .set({ status: 'EXPIRED' })
+      const expiredHoldRows = await trx
+        .selectFrom('seat_holds')
+        .select('id')
         .where('trip_id', '=', tripId)
         .where('status', '=', 'ACTIVE')
-        .where('expires_at_utc', '<=', sql<Date>`NOW()`)
+        .where('expires_at_utc', '<=', now)
+        .forUpdate()
+        .skipLocked()
         .execute();
+
+      await expireSeatHoldsByIds(
+        trx,
+        expiredHoldRows.map((h) => h.id),
+        now,
+      );
 
       await trx
         .updateTable('trip_seat_inventory')
@@ -89,7 +98,7 @@ export class TripSeatsService {
         })
         .where('trip_id', '=', tripId)
         .where('status', '=', 'HELD')
-        .where('hold_expires_at_utc', '<=', sql<Date>`NOW()`)
+        .where('hold_expires_at_utc', '<=', now)
         .execute();
 
       const [templates, inventoryRows] = await Promise.all([

@@ -14,9 +14,12 @@ import { AuthModule } from './modules/auth/auth.module';
 import { BusesModule } from './modules/buses/buses.module';
 import { LocationsModule } from './modules/locations/locations.module';
 import { OperatorsModule } from './modules/operators/operators.module';
+import { PassengersModule } from './modules/passengers/passengers.module';
 import { RoutesModule } from './modules/routes/routes.module';
 import { StaffModule } from './modules/staff/staff.module';
 import { TripsModule } from './modules/trips/trips.module';
+import { BookingsModule } from './modules/bookings/bookings.module';
+import { HoldsModule } from './modules/holds/holds.module';
 
 @Module({
   imports: [
@@ -36,6 +39,9 @@ import { TripsModule } from './modules/trips/trips.module';
     BusesModule,
     RoutesModule,
     TripsModule,
+    HoldsModule,
+    BookingsModule,
+    PassengersModule,
   ],
   providers: [
     {

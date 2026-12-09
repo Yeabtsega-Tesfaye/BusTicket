@@ -10,6 +10,7 @@ export interface AppEnvironment {
   SMTP_HOST: string;
   SMTP_PORT: number;
   SMTP_FROM: string;
+  HOLD_SWEEP_INTERVAL_MS: number;
 }
 
 function formatUnknownValue(value: unknown): string {
@@ -153,5 +154,12 @@ export function validateEnv(config: Record<string, unknown>): AppEnvironment {
       'SMTP_PORT',
     ),
     SMTP_FROM: readStringEnv(config.SMTP_FROM, 'no-reply@busticket.local'),
+    HOLD_SWEEP_INTERVAL_MS: parseIntegerInRange(
+      config.HOLD_SWEEP_INTERVAL_MS,
+      15000,
+      1000,
+      60000,
+      'HOLD_SWEEP_INTERVAL_MS',
+    ),
   };
 }

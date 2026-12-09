@@ -243,6 +243,7 @@ export interface SeatHoldsTable {
   passenger_id: string;
   trip_id: string;
   seat_count: number;
+  seat_labels: Generated<string[]>;
   status: Generated<SeatHoldStatus>;
   expires_at_utc: TimestampColumn;
   released_at_utc: NullableTimestampColumn;

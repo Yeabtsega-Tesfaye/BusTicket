@@ -378,8 +378,10 @@ components:
         email:
           type: string
           format: email
+          nullable: true
         phone:
           type: string
+          nullable: true
         preferredLanguage:
           $ref: "#/components/schemas/LanguageCode"
         pushEnabled:
@@ -483,8 +485,10 @@ components:
         email:
           type: string
           format: email
+          nullable: true
         phone:
           type: string
+          nullable: true
           pattern: "^(\\+251|0)[79][0-9]{8}$"
         password:
           type: string
@@ -516,8 +520,10 @@ components:
         email:
           type: string
           format: email
+          nullable: true
         phone:
           type: string
+          nullable: true
         status:
           type: string
           enum:
@@ -1024,6 +1030,9 @@ components:
                 type: string
               phone:
                 type: string
+              idReference:
+                type: string
+                nullable: true
               ticketId:
                 type: string
                 nullable: true

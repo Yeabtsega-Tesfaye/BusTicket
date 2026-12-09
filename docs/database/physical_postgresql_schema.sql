@@ -285,6 +285,7 @@ CREATE TABLE seat_holds (
     passenger_id            UUID                NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     trip_id                 UUID                NOT NULL REFERENCES trips(id) ON DELETE RESTRICT,
     seat_count              SMALLINT            NOT NULL,
+    seat_labels             TEXT[]              NOT NULL DEFAULT '{}',
     status                  seat_hold_status    NOT NULL DEFAULT 'ACTIVE',
     expires_at_utc          TIMESTAMPTZ         NOT NULL,
     released_at_utc         TIMESTAMPTZ,
