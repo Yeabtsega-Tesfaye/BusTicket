@@ -22,18 +22,22 @@ export class LocationsService {
   ) {}
 
   /**
-   * Lists active standardized locations, optionally filtered by English or Amharic text.
+   * Lists standardized locations (including INACTIVE ones for System Administrators), optionally filtered.
    */
-  async listActiveLocations(search?: string): Promise<{ data: LocationDto[] }> {
-    let query = this.databaseService.db
-      .selectFrom('locations')
-      .selectAll()
-      .where('is_active', '=', true);
+  async listAllLocations(query: {
+    search?: string;
+    status?: 'ACTIVE' | 'INACTIVE';
+  }): Promise<{ data: LocationDto[] }> {
+    let builder = this.databaseService.db.selectFrom('locations').selectAll();
 
-    const trimmedSearch = search?.trim();
+    if (query.status) {
+      builder = builder.where('is_active', '=', query.status === 'ACTIVE');
+    }
+
+    const trimmedSearch = query.search?.trim();
     if (trimmedSearch && trimmedSearch.length > 0) {
       const pattern = `%${trimmedSearch}%`;
-      query = query.where((eb) =>
+      builder = builder.where((eb) =>
         eb.or([
           eb('name_en', 'ilike', pattern),
           eb('name_am', 'ilike', pattern),
@@ -43,7 +47,7 @@ export class LocationsService {
       );
     }
 
-    const rows = await query
+    const rows = await builder
       .orderBy('name_en', 'asc')
       .orderBy('terminal_name_en', 'asc')
       .execute();
@@ -51,6 +55,13 @@ export class LocationsService {
     return {
       data: rows.map(toLocationDto),
     };
+  }
+
+  /**
+   * Lists active standardized locations, optionally filtered by English or Amharic text.
+   */
+  async listActiveLocations(search?: string): Promise<{ data: LocationDto[] }> {
+    return this.listAllLocations({ search, status: 'ACTIVE' });
   }
 
   /**

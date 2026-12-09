@@ -19,6 +19,13 @@ export class ListLocationsQueryDto {
   search?: string;
 }
 
+export class ListAdminLocationsQueryDto extends ListLocationsQueryDto {
+  @ApiPropertyOptional({ enum: ['ACTIVE', 'INACTIVE'] })
+  @IsOptional()
+  @IsIn(['ACTIVE', 'INACTIVE'])
+  status?: 'ACTIVE' | 'INACTIVE';
+}
+
 export class CreateLocationDto {
   @ApiProperty({ example: 'Addis Ababa', maxLength: 120 })
   @IsString()

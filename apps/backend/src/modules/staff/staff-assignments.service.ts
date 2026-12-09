@@ -6,6 +6,7 @@ import { AuditLogService } from '../audit/audit-log.service';
 import {
   toTripStaffAssignmentDto,
   type AssignStaffToTripDto,
+  type TripStaffAssignmentDetailDto,
   type TripStaffAssignmentDto,
 } from './dto/staff-assignments.dto';
 
@@ -18,6 +19,68 @@ export class StaffAssignmentsService {
     private readonly databaseService: DatabaseService,
     private readonly auditLogService: AuditLogService,
   ) {}
+
+  /**
+   * Lists active Operator Staff members assigned to a tenant-owned trip (FR-017).
+   */
+  async listTripStaffAssignments(
+    operatorId: string,
+    tripId: string,
+  ): Promise<{ data: TripStaffAssignmentDetailDto[] }> {
+    const trip = await this.databaseService.db
+      .selectFrom('trips')
+      .select('id')
+      .where('id', '=', tripId)
+      .where('operator_id', '=', operatorId)
+      .executeTakeFirst();
+
+    if (!trip) {
+      throw new DomainException(
+        HttpStatus.NOT_FOUND,
+        'TRIP_NOT_FOUND',
+        'Trip not found.',
+      );
+    }
+
+    const rows = await this.databaseService.db
+      .selectFrom('staff_trip_assignments as sta')
+      .innerJoin('users as u', 'u.id', 'sta.staff_user_id')
+      .select([
+        'sta.id',
+        'sta.trip_id',
+        'sta.staff_user_id',
+        'sta.operator_id',
+        'sta.assigned_by_manager_id',
+        'sta.is_active',
+        'sta.assigned_at_utc',
+        'u.full_name',
+        'u.email',
+        'u.phone_number',
+      ])
+      .where('sta.trip_id', '=', tripId)
+      .where('sta.operator_id', '=', operatorId)
+      .where('sta.is_active', '=', true)
+      .orderBy('sta.assigned_at_utc', 'desc')
+      .execute();
+
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        tripId: row.trip_id,
+        staffId: row.staff_user_id,
+        operatorId: row.operator_id,
+        assignedByManagerId: row.assigned_by_manager_id,
+        isActive: row.is_active,
+        assignedAtUtc:
+          row.assigned_at_utc instanceof Date
+            ? row.assigned_at_utc.toISOString()
+            : new Date(row.assigned_at_utc).toISOString(),
+        staffFullName: row.full_name,
+        staffEmail: row.email,
+        staffPhone: row.phone_number,
+      })),
+    };
+  }
 
   /**
    * Assigns an active tenant-owned OPERATOR_STAFF user to a non-finalized tenant-owned trip.

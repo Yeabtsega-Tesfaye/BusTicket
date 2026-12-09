@@ -257,6 +257,17 @@ describe('Operator, Fleet, Locations, Staff & Routes Integration (PostgreSQL)', 
       .send({ status: 'INACTIVE' })
       .expect(200);
 
+    const adminInactiveLocs = await request(server)
+      .get('/api/v1/admin/locations')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .query({ status: 'INACTIVE' })
+      .expect(200);
+    expect(
+      (adminInactiveLocs.body as { data: LocationDto[] }).data.some(
+        (loc) => loc.id === inactiveLoc.id && loc.status === 'INACTIVE',
+      ),
+    ).toBe(true);
+
     // 2. Register Operator R (for rejection test), Operator A, and Operator B
     const regRejectRes = await request(server)
       .post('/api/v1/operators/register')

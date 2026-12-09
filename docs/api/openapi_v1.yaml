@@ -2123,6 +2123,60 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
   "/operator/trips/{tripId}/staff-assignments":
+    get:
+      tags:
+        - "4. Staff Management"
+      operationId: listAssignedStaffForTrip
+      summary: "List active Operator Staff assigned to a scheduled trip (FR-017)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: tripId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: "Operator-owned Trip UUID."
+      responses:
+        "200":
+          description: "Assigned trip staff list."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        tripId:
+                          type: string
+                          format: uuid
+                        staffId:
+                          type: string
+                          format: uuid
+                        staffFullName:
+                          type: string
+                        staffEmail:
+                          type: string
+                          nullable: true
+                        staffPhone:
+                          type: string
+                          nullable: true
+                        assignedAtUtc:
+                          type: string
+                          format: date-time
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
     post:
       tags:
         - "4. Staff Management"
@@ -2403,6 +2457,41 @@ paths:
                     items:
                       $ref: "#/components/schemas/Location"
   "/admin/locations":
+    get:
+      tags:
+        - "6. Location Management"
+      operationId: listAllStandardizedLocations
+      summary: "Admin lists all standardized bilingual Ethiopian locations including inactive ones (FR-023, FR-024, FR-107)"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - INACTIVE
+      responses:
+        "200":
+          description: "All standardized locations."
+          content:
+            "application/json":
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Location"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       tags:
         - "6. Location Management"

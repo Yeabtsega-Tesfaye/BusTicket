@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
@@ -13,6 +14,7 @@ import {
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiNoContentResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
@@ -27,6 +29,7 @@ import {
 } from '../../common/decorators/auth.decorators';
 import {
   AssignStaffToTripDto,
+  type TripStaffAssignmentDetailDto,
   type TripStaffAssignmentDto,
 } from './dto/staff-assignments.dto';
 import { StaffAssignmentsService } from './staff-assignments.service';
@@ -40,6 +43,22 @@ export class StaffAssignmentsController {
   constructor(
     private readonly staffAssignmentsService: StaffAssignmentsService,
   ) {}
+
+  /**
+   * Lists active Operator Staff members assigned to a tenant-owned trip (FR-017).
+   */
+  @Get()
+  @ApiOperation({ summary: 'List active Operator Staff assigned to a trip' })
+  @ApiOkResponse({ description: 'Assigned trip staff members.' })
+  async listAssignedStaff(
+    @TenantOperatorId() operatorId: string,
+    @Param('tripId', new ParseUUIDPipe()) tripId: string,
+  ): Promise<{ data: TripStaffAssignmentDetailDto[] }> {
+    return this.staffAssignmentsService.listTripStaffAssignments(
+      operatorId,
+      tripId,
+    );
+  }
 
   /**
    * Assigns an active tenant-owned Operator Staff account to a trip (FR-017).

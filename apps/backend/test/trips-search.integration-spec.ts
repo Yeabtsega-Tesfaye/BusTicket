@@ -551,6 +551,21 @@ describe('Trips, Staff Assignments, Search & Seat Maps Integration (PostgreSQL)'
       .send({ staffId: opA.staff.id })
       .expect(201);
 
+    const listedAssignments = await request(server)
+      .get(`/api/v1/operator/trips/${trip1.id}/staff-assignments`)
+      .set('Authorization', `Bearer ${opA.managerToken}`)
+      .expect(200);
+    expect(
+      (listedAssignments.body as { data: Array<{ staffId: string }> }).data.some(
+        (item) => item.staffId === opA.staff.id,
+      ),
+    ).toBe(true);
+
+    await request(server)
+      .get(`/api/v1/operator/trips/${trip1.id}/staff-assignments`)
+      .set('Authorization', `Bearer ${opB.managerToken}`)
+      .expect(404);
+
     // 6. Seed bookings, settled payment, ticket, active hold, and expired hold on trip1
     const seatRows = await dbService.db
       .selectFrom('trip_seat_inventory')

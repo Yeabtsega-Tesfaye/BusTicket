@@ -19,6 +19,12 @@ export interface TripStaffAssignmentDto {
   assignedAtUtc: string;
 }
 
+export interface TripStaffAssignmentDetailDto extends TripStaffAssignmentDto {
+  staffFullName: string;
+  staffEmail: string | null;
+  staffPhone: string | null;
+}
+
 export function toTripStaffAssignmentDto(
   row: Selectable<StaffTripAssignmentsTable>,
 ): TripStaffAssignmentDto {
