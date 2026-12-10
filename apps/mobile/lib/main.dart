@@ -1,38 +1,48 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'app/app_router.dart';
+import 'core/di/service_locator.dart';
+import 'core/l10n/locale_cubit.dart';
+import 'core/theme/app_theme.dart';
+import 'features/auth/bloc/auth_bloc.dart';
+import 'features/auth/data/auth_repository.dart';
 
-void main() {
-  runApp(const BusTicketApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await configureDependencies();
+  final authBloc = AuthBloc(authRepository: sl<AuthRepository>())
+    ..add(const AuthCheckRequested());
+
+  runApp(BusTicketApp(authBloc: authBloc));
 }
 
-/// Minimal Slice 0 Flutter Android application shell (API 26+).
+/// Root Material 3 Passenger Application (`en`/`am`, BLoC, TalkBack accessible).
 class BusTicketApp extends StatelessWidget {
-  const BusTicketApp({super.key});
+  const BusTicketApp({super.key, this.authBloc});
+
+  final AuthBloc? authBloc;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'BusTicket Ethiopia',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0369A1)),
-        useMaterial3: true,
-      ),
-      home: const Scaffold(
-        body: Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'BusTicket Ethiopia',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 8),
-                Text('Passenger App — Slice 0 Scaffold Ready'),
-              ],
-            ),
-          ),
-        ),
+    final resolvedAuthBloc =
+        authBloc ?? (AuthBloc(authRepository: sl<AuthRepository>())..add(const AuthCheckRequested()));
+    final router = buildAppRouter(resolvedAuthBloc);
+
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider<LocaleCubit>.value(value: sl<LocaleCubit>()),
+        BlocProvider<AuthBloc>.value(value: resolvedAuthBloc),
+      ],
+      child: BlocBuilder<LocaleCubit, String>(
+        builder: (context, lang) {
+          return MaterialApp.router(
+            title: 'BusTicket Ethiopia',
+            locale: Locale(lang),
+            theme: AppTheme.lightTheme,
+            routerConfig: router,
+            debugShowCheckedModeBanner: false,
+          );
+        },
       ),
     );
   }
